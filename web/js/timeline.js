@@ -45,12 +45,13 @@ function spanColor(state, reason, colors) {
 }
 
 export class TimelineView {
-  constructor({ wrap, canvas, zoomLabel, onSeek, showTooltip, hideTooltip }) {
+  constructor({ wrap, canvas, zoomLabel, onSeek, onFocusGoroutine, showTooltip, hideTooltip }) {
     this.wrap = wrap;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.zoomLabel = zoomLabel;
     this.onSeek = onSeek;
+    this.onFocusGoroutine = onFocusGoroutine;
     this.showTooltip = showTooltip;
     this.hideTooltip = hideTooltip;
 
@@ -247,6 +248,17 @@ export class TimelineView {
       ctx.font = '10px Inter, sans-serif';
       ctx.fillText(row.sub, 10, y + 21);
 
+      if (row.kind === 'g') {
+        this.hitRects.push({
+          x: 0, y, w: this.labelW, h: this.rowH,
+          title: row.g.name,
+          detail: isEn() ? 'Click to open Goroutine Focus' : 'Клик открывает карточку горутины',
+          line: row.g.createFile === 'main.go' ? (row.g.createLine || 0) : 0,
+          tNs: row.g.startNs,
+          goId: row.g.id,
+        });
+      }
+
       // Draw row bars
       if (row.kind === 'gc') {
         for (const ph of this.trace.gcPhases || []) {
@@ -434,7 +446,10 @@ export class TimelineView {
   _handleClick(e) {
     const { hit, mx } = this._getHit(e);
     if (hit) {
-      if (hit.goId) this.selectedGoId = hit.goId;
+      if (hit.goId) {
+        this.selectedGoId = hit.goId;
+        if (this.onFocusGoroutine) this.onFocusGoroutine(hit.goId);
+      }
       this.onSeek(hit.tNs, hit.line || 0);
     } else if (mx >= this.labelW) {
       this.onSeek(this._xToNs(mx), 0);

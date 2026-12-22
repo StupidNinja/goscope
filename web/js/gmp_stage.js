@@ -306,7 +306,7 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
             <div class="pool-group">
               <div class="pool-group-label" style="color:var(--rt-gc-stw)">⚠ ${en ? `Potential Goroutine Leak (${leaked.length})` : `Возможная утечка горутин (${leaked.length})`}</div>
               <div class="chip-pool">
-                ${leaked.map((g) => `<button type="button" class="g-chip leaked" data-open-inspector="1">G${g.id} · ${escapeHtml(g.entryFunc || 'goroutine')}</button>`).join('')}
+                ${leaked.map((g) => `<button type="button" class="g-chip leaked" data-seek-g="${g.id}">G${g.id} · ${escapeHtml(g.entryFunc || 'goroutine')}</button>`).join('')}
               </div>
             </div>
           ` : ''}
@@ -383,8 +383,17 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
     });
   });
 
+  root.querySelectorAll('[data-seek-g]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const gId = Number(el.dataset.seekG || 0);
+      const ln = Number(el.dataset.jumpLine || 0);
+      if (ln > 0 && callbacks.onJumpLine) callbacks.onJumpLine(ln);
+      if (gId > 0 && callbacks.onFocusGoroutine) callbacks.onFocusGoroutine(gId);
+    });
+  });
+
   root.querySelectorAll('[data-jump-line]').forEach((el) => {
-    if (el.dataset.seekNs) return;
+    if (el.dataset.seekNs || el.dataset.seekG) return;
     el.addEventListener('click', () => {
       const ln = Number(el.dataset.jumpLine || 0);
       if (ln > 0 && callbacks.onJumpLine) callbacks.onJumpLine(ln);

@@ -8,6 +8,10 @@ import { GoroutineGraphView } from './graph_view.js';
 import { getLang, setLang, isEn, t, presetTitle, presetDesc, escapeExplanation } from './i18n.js';
 import { ChallengesView, CHALLENGES } from './challenges_view.js';
 import { CommandPalette } from './command_palette.js';
+import { GoroutineFocusDrawer } from './goroutine_focus.js';
+import { HelpModal } from './help_modal.js';
+
+const DRAFT_STORAGE_KEY = 'goscope-custom-draft';
 
 const VIEW_ORDER = [
   { id: 'gmp', labelKey: 'viewGMP' },
@@ -22,6 +26,8 @@ const VIEW_ORDER = [
 const state = {
   presets: [],
   currentPresetId: 'worker-pool',
+  baseCode: '',
+  focusedGoId: null,
   goMaxProcs: 2,
   goGC: 100,
   race: false,
@@ -50,12 +56,20 @@ const els = {
   gogcGroup: document.getElementById('gogc-group'),
   raceBtn: document.getElementById('race-toggle-btn'),
   cmdPaletteBtn: document.getElementById('cmd-palette-btn'),
+  helpBtn: document.getElementById('help-btn'),
   langBtn: document.getElementById('lang-toggle-btn'),
   themeBtn: document.getElementById('theme-toggle-btn'),
   fmtBtn: document.getElementById('fmt-btn'),
   runBtn: document.getElementById('run-btn'),
   runSpinner: document.getElementById('run-btn-spinner'),
   runLabel: document.getElementById('run-btn-label'),
+
+  restoreDraftBtn: document.getElementById('restore-draft-btn'),
+  editorLensBtn: document.getElementById('editor-lens-btn'),
+  editorWrapBtn: document.getElementById('editor-wrap-btn'),
+  editorFontDec: document.getElementById('editor-font-dec'),
+  editorFontInc: document.getElementById('editor-font-inc'),
+  gFocusDrawer: document.getElementById('g-focus-drawer'),
 
   splitViewBtn: document.getElementById('split-view-btn'),
   splitViewSelect: document.getElementById('split-view-select'),
@@ -168,6 +182,33 @@ function initTheme() {
   });
 }
 
+function readSavedDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    return obj && typeof obj.code === 'string' && obj.code.trim().length > 0 ? obj : null;
+  } catch {
+    return null;
+  }
+}
+
+function updateDraftButtonVisibility() {
+  if (!els.restoreDraftBtn) return;
+  const draft = readSavedDraft();
+  const show = Boolean(draft && draft.code.trim() !== editor.getValue().trim());
+  els.restoreDraftBtn.hidden = !show;
+}
+
+function saveCustomDraft(code) {
+  if (!code || code.trim() === state.baseCode.trim()) return;
+  try {
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ code, ts: Date.now() }));
+  } catch {
+    // Ignore storage quota failures.
+  }
+}
+
 // Editor
 const editor = new GoEditor({
   textarea: document.getElementById('code-editor'),
@@ -175,9 +216,29 @@ const editor = new GoEditor({
   gutter: document.getElementById('editor-gutter'),
   highlights: document.getElementById('editor-highlights'),
   onRun: () => runCode(),
+  onChange: (val) => {
+    saveCustomDraft(val);
+    updateDraftButtonVisibility();
+  },
   showTooltip,
   hideTooltip,
 });
+
+// Focus Drawer & Help Modal
+const focusDrawer = new GoroutineFocusDrawer({
+  el: els.gFocusDrawer,
+  onClose: () => { state.focusedGoId = null; },
+  onSeek: (ns, ln) => seekTo(ns, ln),
+  onJumpLine: (ln) => editor.jumpToLine(ln),
+  onFocusGoroutine: (gId) => focusGoroutine(gId),
+});
+const helpModal = new HelpModal();
+
+function focusGoroutine(goId) {
+  if (!state.lastResponse?.trace) return;
+  state.focusedGoId = Number(goId);
+  focusDrawer.open(state.lastResponse.trace, state.focusedGoId, state.tNs);
+}
 
 // Views
 const timelineView = new TimelineView({
@@ -185,6 +246,7 @@ const timelineView = new TimelineView({
   canvas: document.getElementById('timeline-canvas'),
   zoomLabel: els.tlZoomLabel,
   onSeek: (ns, ln) => seekTo(ns, ln),
+  onFocusGoroutine: (gId) => focusGoroutine(gId),
   showTooltip,
   hideTooltip,
 });
@@ -192,6 +254,7 @@ const timelineView = new TimelineView({
 const graphView = new GoroutineGraphView({
   root: els.graphRoot,
   onSeek: (ns, ln) => seekTo(ns, ln),
+  onFocusGoroutine: (gId) => focusGoroutine(gId),
   showTooltip,
   hideTooltip,
 });
@@ -199,6 +262,7 @@ const graphView = new GoroutineGraphView({
 const inspectorView = new InspectorView({
   root: els.inspectorRoot,
   onSeek: (ns, ln) => seekTo(ns, ln),
+  onFocusGoroutine: (gId) => focusGoroutine(gId),
 });
 
 const challengesView = new ChallengesView({
@@ -206,9 +270,11 @@ const challengesView = new ChallengesView({
   badgeEl: els.challengesBadge,
   onLoadChallenge: (ch) => {
     els.presetDesc.textContent = isEn() ? ch.titleEn : ch.titleRu;
+    state.baseCode = ch.starterCode || '';
     editor.setValue(ch.starterCode);
     editor.setDiagnostics([], [], []);
     editor.setActiveLines([]);
+    updateDraftButtonVisibility();
     state.goMaxProcs = ch.goMaxProcs || 2;
     state.goGC = ch.goGC ?? 100;
     state.race = Boolean(ch.race);
@@ -348,6 +414,7 @@ function renderViewIfNeeded(view, forceLayout = false) {
         onSeek: (ns, ln) => seekTo(ns, ln),
         onJumpLine: (ln) => editor.jumpToLine(ln),
         onSwitchView: (v) => switchView(v),
+        onFocusGoroutine: (gId) => focusGoroutine(gId),
       });
     }
   } else if (view === 'timeline') {
@@ -461,6 +528,11 @@ function applyTranslations() {
   if (state.presets.length > 0) {
     renderPresetOptions();
   }
+  editor.renderGutterAndHighlights();
+  if (helpModal.isOpen) helpModal.render();
+  if (focusDrawer.isOpen() && state.lastResponse?.trace) {
+    focusDrawer.update(state.lastResponse.trace, state.tNs);
+  }
   challengesView.render();
   if (state.lastResponse) {
     renderDrawer(state.lastResponse);
@@ -515,6 +587,7 @@ function renderAtCurrentTime() {
       onSeek: (ns, ln) => seekTo(ns, ln),
       onJumpLine: (ln) => editor.jumpToLine(ln),
       onSwitchView: (v) => switchView(v),
+      onFocusGoroutine: (gId) => focusGoroutine(gId),
     });
   }
   if (isViewVisible('timeline')) {
@@ -525,6 +598,9 @@ function renderAtCurrentTime() {
   }
   if (isViewVisible('gc')) {
     drawHeapChart(document.getElementById('gc-heap-canvas'), trace, state.tNs, (ns, ln) => seekTo(ns, ln));
+  }
+  if (focusDrawer.isOpen()) {
+    focusDrawer.update(trace, state.tNs);
   }
 }
 
@@ -806,11 +882,15 @@ function selectPreset(id, autoRun = false) {
   if (!preset) return;
   challengesView.loadedId = null;
   state.currentPresetId = id;
+  state.baseCode = preset.code || '';
+  state.focusedGoId = null;
+  focusDrawer.close();
   els.presetSelect.value = id;
   els.presetDesc.textContent = presetDesc(preset);
   editor.setValue(preset.code);
   editor.setDiagnostics([], [], []);
   editor.setActiveLines([]);
+  updateDraftButtonVisibility();
 
   state.goMaxProcs = preset.goMaxProcs || 2;
   state.goGC = preset.goGC ?? 100;
@@ -846,6 +926,7 @@ function initSplitters() {
       const rect = els.workspace.getBoundingClientRect();
       const pct = Math.max(26, Math.min(68, ((e.clientX - rect.left) / rect.width) * 100));
       els.paneLeft.style.width = `${pct}%`;
+      if (editor.wordWrap) editor.renderGutterAndHighlights();
       rerenderVisibleCanvases();
     }
     if (draggingH) {
@@ -867,8 +948,22 @@ function initSplitters() {
   });
 
   window.addEventListener('resize', () => {
+    if (editor.wordWrap) editor.renderGutterAndHighlights();
     rerenderVisibleCanvases();
   });
+}
+
+function restoreCustomDraft() {
+  const draft = readSavedDraft();
+  if (!draft) return;
+  challengesView.loadedId = null;
+  state.baseCode = '';
+  editor.setValue(draft.code);
+  editor.setDiagnostics([], [], []);
+  editor.setActiveLines([]);
+  els.presetDesc.textContent = t('customDraftLabel');
+  updateDraftButtonVisibility();
+  showToast(t('toastDraftRestored'));
 }
 
 function buildCommandItems() {
@@ -882,6 +977,7 @@ function buildCommandItems() {
   const items = [
     { group: gActions, title: en ? 'Run code' : 'Запустить код', hint: 'Ctrl+Enter', keywords: 'run exec start', run: () => runCode() },
     { group: gActions, title: en ? 'Format code (gofmt)' : 'Форматировать код (gofmt)', keywords: 'format gofmt', run: () => formatCode() },
+    { group: gActions, title: en ? 'Open Go Runtime Guide (?)' : 'Открыть шпаргалку по рантайму Go (?)', hint: '?', keywords: 'help guide cheatsheet docs gmp gc shortcuts', run: () => helpModal.open() },
     { group: gActions, title: en ? 'Pin current run as Baseline A' : 'Закрепить прогон как Эталон A', keywords: 'pin baseline compare ab', run: () => { pinBaselineRun(); switchView('compare'); } },
     { group: gActions, title: state.splitEnabled ? (en ? 'Exit Split View' : 'Отключить Split View') : (en ? 'Enable Split View (2 panes)' : 'Включить Split View (2 окна)'), keywords: 'split dual two pane', run: () => toggleSplitView() },
     { group: gActions, title: en ? 'Toggle Zen Visualizer' : 'Zen-режим: визуализатор на весь экран', keywords: 'zen fullscreen visualizer', run: () => setZenMode('right') },
@@ -889,6 +985,15 @@ function buildCommandItems() {
     { group: gActions, title: en ? 'Toggle Dark / Light theme' : 'Переключить тему (Светлая / Тёмная)', keywords: 'theme dark light', run: () => els.themeBtn.click() },
     { group: gActions, title: en ? 'Switch language (RU / EN)' : 'Сменить язык (RU / EN)', hint: getLang().toUpperCase(), keywords: 'lang language ru en', run: () => els.langBtn.click() },
   ];
+
+  if (readSavedDraft()) {
+    items.splice(2, 0, {
+      group: gActions,
+      title: en ? 'Restore saved custom draft' : 'Восстановить сохранённый черновик',
+      keywords: 'draft restore custom autosave backup',
+      run: () => restoreCustomDraft(),
+    });
+  }
 
   VIEW_ORDER.forEach((v, idx) => {
     items.push({
@@ -997,6 +1102,40 @@ function bindControls() {
     els.cmdPaletteBtn.addEventListener('click', () => commandPalette.toggle());
   }
 
+  if (els.helpBtn) {
+    els.helpBtn.addEventListener('click', () => helpModal.toggle());
+  }
+
+  if (els.editorLensBtn) {
+    els.editorLensBtn.classList.toggle('active', editor.showLens);
+    els.editorLensBtn.setAttribute('aria-pressed', String(editor.showLens));
+    els.editorLensBtn.addEventListener('click', () => {
+      editor.setShowLens(!editor.showLens);
+      els.editorLensBtn.classList.toggle('active', editor.showLens);
+      els.editorLensBtn.setAttribute('aria-pressed', String(editor.showLens));
+    });
+  }
+
+  if (els.editorWrapBtn) {
+    els.editorWrapBtn.classList.toggle('active', editor.wordWrap);
+    els.editorWrapBtn.setAttribute('aria-pressed', String(editor.wordWrap));
+    els.editorWrapBtn.addEventListener('click', () => {
+      editor.setWordWrap(!editor.wordWrap);
+      els.editorWrapBtn.classList.toggle('active', editor.wordWrap);
+      els.editorWrapBtn.setAttribute('aria-pressed', String(editor.wordWrap));
+    });
+  }
+
+  if (els.editorFontDec) {
+    els.editorFontDec.addEventListener('click', () => editor.setFontSize(editor.fontSize - 1));
+  }
+  if (els.editorFontInc) {
+    els.editorFontInc.addEventListener('click', () => editor.setFontSize(editor.fontSize + 1));
+  }
+  if (els.restoreDraftBtn) {
+    els.restoreDraftBtn.addEventListener('click', () => restoreCustomDraft());
+  }
+
   if (els.splitViewBtn) {
     els.splitViewBtn.addEventListener('click', () => toggleSplitView());
   }
@@ -1080,6 +1219,15 @@ function bindControls() {
         commandPalette.close();
         return;
       }
+      if (helpModal.isOpen) {
+        helpModal.close();
+        return;
+      }
+      if (focusDrawer.isOpen()) {
+        focusDrawer.close();
+        state.focusedGoId = null;
+        return;
+      }
       if (state.zenMode) {
         state.zenMode = null;
         syncLayoutUI();
@@ -1087,8 +1235,13 @@ function bindControls() {
         return;
       }
     }
-    if (commandPalette.isOpen) return;
+    if (commandPalette.isOpen || helpModal.isOpen) return;
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.key === '?') {
+      e.preventDefault();
+      helpModal.toggle();
+      return;
+    }
     if (e.code === 'Space') {
       e.preventDefault();
       state.playing ? pause() : play();

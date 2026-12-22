@@ -101,17 +101,25 @@ type GoroutineInfo struct {
 	Spans         []StateSpan      `json:"spans"`
 }
 
+// StackFrameInfo describes a single sanitized stack frame captured on a state transition.
+type StackFrameInfo struct {
+	Func string `json:"func"`
+	File string `json:"file,omitempty"`
+	Line int    `json:"line,omitempty"`
+}
+
 // StateSpan represents a contiguous goroutine state interval.
 type StateSpan struct {
-	StartNs int64  `json:"startNs"`
-	EndNs   int64  `json:"endNs"`
-	State   string `json:"state"` // "running" | "runnable" | "waiting" | "syscall" | "gc_assist"
-	Reason  string `json:"reason,omitempty"`
-	Proc    int64  `json:"proc"`
-	Thread  int64  `json:"thread"`
-	File    string `json:"file,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	Func    string `json:"func,omitempty"`
+	StartNs int64            `json:"startNs"`
+	EndNs   int64            `json:"endNs"`
+	State   string           `json:"state"` // "running" | "runnable" | "waiting" | "syscall" | "gc_assist"
+	Reason  string           `json:"reason,omitempty"`
+	Proc    int64            `json:"proc"`
+	Thread  int64            `json:"thread"`
+	File    string           `json:"file,omitempty"`
+	Line    int              `json:"line,omitempty"`
+	Func    string           `json:"func,omitempty"`
+	Stack   []StackFrameInfo `json:"stack,omitempty"`
 }
 
 // ProcSpan represents a goroutine running on a logical processor P.

@@ -48,9 +48,10 @@ function findSpanAt(spans, tNs) {
 }
 
 export class GoroutineGraphView {
-  constructor({ root, onSeek, showTooltip, hideTooltip }) {
+  constructor({ root, onSeek, onFocusGoroutine, showTooltip, hideTooltip }) {
     this.root = root;
     this.onSeek = onSeek;
+    this.onFocusGoroutine = onFocusGoroutine;
     this.showTooltip = showTooltip;
     this.hideTooltip = hideTooltip;
 
@@ -305,6 +306,7 @@ export class GoroutineGraphView {
           this.selectedId = clicked.id;
           const ln = clicked.g.createFile === 'main.go' ? (clicked.g.createLine || 0) : 0;
           if (this.onSeek) this.onSeek(clicked.g.startNs, ln);
+          if (this.onFocusGoroutine) this.onFocusGoroutine(clicked.id);
           this.renderCanvas();
         }
       }

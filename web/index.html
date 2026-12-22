@@ -59,6 +59,7 @@
 
       <div class="topbar-right">
         <button type="button" class="btn btn-sm mono" id="cmd-palette-btn" title="Command Palette (Ctrl+K)">⌘K</button>
+        <button type="button" class="btn btn-icon mono" id="help-btn" title="Go Runtime Guide &amp; Shortcuts (?)" aria-label="Runtime guide">?</button>
         <button type="button" class="btn mono" id="lang-toggle-btn" title="Switch interface language (RU / EN)" aria-label="Language RU / EN" style="padding:0 8px;font-size:11px;font-weight:700;">RU</button>
         <button type="button" class="btn btn-icon" id="theme-toggle-btn" title="Переключить тему / Toggle theme" aria-label="Toggle theme">☀</button>
         <button type="button" class="btn" id="fmt-btn" data-i18n="fmtBtn" title="gofmt">Форматировать</button>
@@ -83,6 +84,11 @@
             <div class="preset-meta-text" id="preset-description">Выберите пример или напишите свой код</div>
           </div>
           <div class="editor-toolbar">
+            <button type="button" class="btn btn-sm" id="restore-draft-btn" hidden title="Restore saved custom code"><span data-i18n="restoreDraftBtn">↺ Черновик</span></button>
+            <button type="button" class="btn btn-sm btn-editor-opt active" id="editor-lens-btn" aria-pressed="true" title="Inline compiler &amp; race annotations">Lens</button>
+            <button type="button" class="btn btn-sm btn-editor-opt" id="editor-wrap-btn" aria-pressed="false" title="Toggle word wrap">Wrap</button>
+            <button type="button" class="btn btn-sm btn-icon mono" id="editor-font-dec" title="Decrease font size" aria-label="Decrease font size">A−</button>
+            <button type="button" class="btn btn-sm btn-icon mono" id="editor-font-inc" title="Increase font size" aria-label="Increase font size">A+</button>
             <button type="button" class="btn btn-sm btn-icon" id="zen-left-btn" title="Zen Mode (Fullscreen Editor)" aria-label="Toggle fullscreen editor">⛶</button>
           </div>
         </div>
@@ -298,6 +304,7 @@
             <div id="challenges-view-root" style="display:flex;flex-direction:column;gap:12px;"></div>
           </div>
         </div>
+        <aside class="g-focus-drawer" id="g-focus-drawer" hidden aria-label="Goroutine details"></aside>
       </section>
     </main>
   </div>

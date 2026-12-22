@@ -11,9 +11,10 @@ function escapeHtml(s) {
 }
 
 export class InspectorView {
-  constructor({ root, onSeek }) {
+  constructor({ root, onSeek, onFocusGoroutine }) {
     this.root = root;
     this.onSeek = onSeek;
+    this.onFocusGoroutine = onFocusGoroutine;
     this.trace = null;
     this.showSystem = false;
     this.eventFilter = 'all';
@@ -92,7 +93,7 @@ export class InspectorView {
                         : `<span class="status-pill sys">${en ? 'Active' : 'Активна'}</span>`;
                 const loc = g.createFile === 'main.go' && g.createLine > 0 ? `main.go:${g.createLine}` : (g.createdBy >= 0 ? `G${g.createdBy}` : '—');
                 return `
-                  <tr class="${g.leaked ? 'is-leaked' : ''}" data-g-seek="${g.startNs}" data-g-line="${g.createFile === 'main.go' ? (g.createLine || 0) : 0}">
+                  <tr class="${g.leaked ? 'is-leaked' : ''}" data-g-id="${g.id}" data-g-seek="${g.startNs}" data-g-line="${g.createFile === 'main.go' ? (g.createLine || 0) : 0}">
                     <td>
                       <div class="mono" style="font-weight:600;">${escapeHtml(g.name)}</div>
                       <div style="font-size:10.5px;color:var(--ink-muted);">${escapeHtml(g.entryFunc)}</div>
@@ -185,6 +186,9 @@ export class InspectorView {
     this.root.querySelectorAll('[data-g-seek]').forEach((row) => {
       row.addEventListener('click', () => {
         this.onSeek(Number(row.dataset.gSeek), Number(row.dataset.gLine || 0));
+        if (row.dataset.gId && this.onFocusGoroutine) {
+          this.onFocusGoroutine(Number(row.dataset.gId));
+        }
       });
     });
 

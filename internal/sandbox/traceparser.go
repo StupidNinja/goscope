@@ -96,6 +96,43 @@ func pickBestFrame(frames []stackFrame) stackFrame {
 	return stackFrame{}
 }
 
+func compactStack(frames []stackFrame) []StackFrameInfo {
+	if len(frames) == 0 {
+		return nil
+	}
+	out := make([]StackFrameInfo, 0, min(len(frames), 8))
+	for _, f := range frames {
+		if strings.Contains(f.File, "goscope_harness.go") || isHarnessFunc(f.Func) {
+			continue
+		}
+		fn := shortFuncName(f.Func)
+		if fn == "" {
+			continue
+		}
+		out = append(out, StackFrameInfo{
+			Func: fn,
+			File: cleanFileName(f.File),
+			Line: f.Line,
+		})
+		if len(out) >= 8 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func hasUserFrame(frames []stackFrame) bool {
+	for _, f := range frames {
+		if strings.HasSuffix(f.File, "/main.go") || f.File == "main.go" {
+			return true
+		}
+	}
+	return false
+}
+
 // parseKV parses key=value tokens from a go tool trace -d=parsed line,
 // handling Go-quoted strings and bracketed Attributes=[...] safely.
 func parseKV(s string) (kv map[string]string, attrs map[string]string) {
@@ -573,6 +610,7 @@ type gStateTracker struct {
 	curFile   string
 	curLine   int
 	curFunc   string
+	curStack  []StackFrameInfo
 
 	lastWaitReason string
 	inAssist       bool
@@ -590,6 +628,7 @@ type rawSpan struct {
 	File   string
 	Line   int
 	Func   string
+	Stack  []StackFrameInfo
 }
 
 type rawProcSpan struct {
@@ -794,6 +833,7 @@ func buildTraceData(events []parsedEvent, stats *harnessStatsFile) *TraceData {
 				File:   tr.curFile,
 				Line:   tr.curLine,
 				Func:   tr.curFunc,
+				Stack:  tr.curStack,
 			})
 		}
 	}
@@ -1170,6 +1210,15 @@ func buildTraceData(events []parsedEvent, stats *harnessStatsFile) *TraceData {
 			tr.curFile = best.File
 			tr.curLine = best.Line
 			tr.curFunc = best.Func
+			if hasUserFrame(ev.TransitionStack) && !hasUserFrame(ev.Stack) {
+				tr.curStack = compactStack(ev.TransitionStack)
+			} else if len(ev.Stack) > 0 {
+				tr.curStack = compactStack(ev.Stack)
+			} else if len(ev.TransitionStack) > 0 {
+				tr.curStack = compactStack(ev.TransitionStack)
+			} else {
+				tr.curStack = nil
+			}
 
 			if mapped == "waiting" {
 				tr.lastWaitReason = reason
@@ -1333,6 +1382,7 @@ func buildTraceData(events []parsedEvent, stats *harnessStatsFile) *TraceData {
 				File:    rs.File,
 				Line:    rs.Line,
 				Func:    rs.Func,
+				Stack:   rs.Stack,
 			})
 		}
 
