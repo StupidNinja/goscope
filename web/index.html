@@ -20,12 +20,12 @@
           <div class="brand-mark" aria-hidden="true">go</div>
           <div>
             <h1>GoScope</h1>
-            <div class="brand-sub">Песочница Go · рантайм вживую</div>
+            <div class="brand-sub" data-i18n="brandSub">Песочница Go · рантайм вживую</div>
           </div>
         </div>
         <div class="topbar-divider" aria-hidden="true"></div>
         <div class="control-group">
-          <label class="control-label" for="preset-select">Пример</label>
+          <label class="control-label" for="preset-select" data-i18n="presetLabel">Пример</label>
           <select id="preset-select" class="select-control" aria-label="Выберите учебный пример Go"></select>
         </div>
       </div>
@@ -51,18 +51,19 @@
           </div>
         </div>
 
-        <button type="button" class="btn btn-toggle" id="race-toggle-btn" aria-pressed="false" title="Включить Go Race Detector (go build -race)">
+        <button type="button" class="btn btn-toggle" id="race-toggle-btn" aria-pressed="false" title="Go Race Detector (go build -race)">
           <span class="toggle-dot" aria-hidden="true"></span>
           <span class="mono">-race</span>
         </button>
       </div>
 
       <div class="topbar-right">
-        <button type="button" class="btn btn-icon" id="theme-toggle-btn" title="Переключить тему оформления" aria-label="Переключить тему">☀</button>
-        <button type="button" class="btn" id="fmt-btn" title="Отформатировать код (gofmt)">Форматировать</button>
-        <button type="button" class="btn btn-primary" id="run-btn" title="Скомпилировать и трассировать (Ctrl+Enter)">
+        <button type="button" class="btn mono" id="lang-toggle-btn" title="Switch interface language (RU / EN)" aria-label="Language RU / EN" style="padding:0 8px;font-size:11px;font-weight:700;">RU</button>
+        <button type="button" class="btn btn-icon" id="theme-toggle-btn" title="Переключить тему / Toggle theme" aria-label="Toggle theme">☀</button>
+        <button type="button" class="btn" id="fmt-btn" data-i18n="fmtBtn" title="gofmt">Форматировать</button>
+        <button type="button" class="btn btn-primary" id="run-btn" title="Ctrl+Enter">
           <span id="run-btn-spinner" class="spinner" hidden></span>
-          <span id="run-btn-label">Запустить</span>
+          <span id="run-btn-label" data-i18n="runBtn">Запустить</span>
           <span class="kbd-hint">Ctrl+↵</span>
         </button>
       </div>
@@ -71,7 +72,7 @@
     <!-- Main Split Workspace -->
     <main class="workspace" id="workspace">
       <!-- Left Pane: Editor + Output Drawer -->
-      <section class="pane-left" id="pane-left" aria-label="Редактор Go и вывод">
+      <section class="pane-left" id="pane-left" aria-label="Go Editor">
         <div class="editor-header">
           <div class="file-tab">
             <span class="file-dot" aria-hidden="true"></span>
@@ -92,26 +93,26 @@
               autocomplete="off"
               autocorrect="off"
               autocapitalize="off"
-              aria-label="Редактор исходного кода Go"
+              aria-label="Go source code editor"
             ></textarea>
           </div>
         </div>
 
-        <div class="splitter-h" id="splitter-h" role="separator" aria-orientation="horizontal" aria-label="Изменить высоту панели вывода"></div>
+        <div class="splitter-h" id="splitter-h" role="separator" aria-orientation="horizontal" aria-label="Resize drawer"></div>
 
         <div class="drawer" id="left-drawer">
-          <div class="tab-bar" role="tablist" aria-label="Результаты выполнения">
+          <div class="tab-bar" role="tablist" aria-label="Execution diagnostics">
             <button type="button" class="tab-btn active" role="tab" id="drawer-tab-output" data-drawer-tab="output" aria-selected="true">
-              Вывод
+              <span data-i18n="drawerOutput">Вывод</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-escape" data-drawer-tab="escape" aria-selected="false">
-              Анализ побега <span class="badge-count teal" id="escape-count-badge">0</span>
+              <span data-i18n="drawerEscape">Анализ побега</span> <span class="badge-count teal" id="escape-count-badge">0</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-race" data-drawer-tab="race" aria-selected="false">
-              Гонки (-race) <span class="badge-count" id="race-count-badge">0</span>
+              <span data-i18n="drawerRace">Гонки (-race)</span> <span class="badge-count" id="race-count-badge">0</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-errors" data-drawer-tab="errors" aria-selected="false">
-              Ошибки <span class="badge-count" id="errors-count-badge">0</span>
+              <span data-i18n="drawerErrors">Ошибки</span> <span class="badge-count" id="errors-count-badge">0</span>
             </button>
           </div>
           <div class="drawer-body" id="drawer-body-output">
@@ -129,21 +130,21 @@
         </div>
       </section>
 
-      <div class="splitter-v" id="splitter-v" role="separator" aria-orientation="vertical" aria-label="Изменить ширину панелей"></div>
+      <div class="splitter-v" id="splitter-v" role="separator" aria-orientation="vertical" aria-label="Resize panes"></div>
 
       <!-- Right Pane: Playback + Visualizers -->
-      <section class="pane-right" id="pane-right" aria-label="Визуализация рантайма Go">
+      <section class="pane-right" id="pane-right" aria-label="Go Runtime Visualizer">
         <!-- Pinned Playback & Scrubber Bar -->
         <div class="playback-bar">
           <div class="playback-row">
             <div class="control-group">
-              <button type="button" class="btn btn-sm btn-icon" id="pb-reset-btn" title="В начало" aria-label="В начало">⏮</button>
-              <button type="button" class="btn btn-sm btn-icon" id="pb-prev-btn" title="Предыдущее событие" aria-label="Предыдущее событие">◀</button>
-              <button type="button" class="btn btn-sm btn-primary" id="pb-play-btn" title="Воспроизвести / Пауза (Пробел)" aria-label="Воспроизвести или поставить на паузу">▶ Пуск</button>
-              <button type="button" class="btn btn-sm btn-icon" id="pb-next-btn" title="Следующее событие" aria-label="Следующее событие">▶</button>
+              <button type="button" class="btn btn-sm btn-icon" id="pb-reset-btn" title="Reset" aria-label="Reset">⏮</button>
+              <button type="button" class="btn btn-sm btn-icon" id="pb-prev-btn" title="Previous event" aria-label="Previous event">◀</button>
+              <button type="button" class="btn btn-sm btn-primary" id="pb-play-btn" title="Play / Pause (Space)" aria-label="Play or Pause">▶ Пуск</button>
+              <button type="button" class="btn btn-sm btn-icon" id="pb-next-btn" title="Next event" aria-label="Next event">▶</button>
             </div>
 
-            <div class="segmented" id="speed-group" aria-label="Скорость воспроизведения">
+            <div class="segmented" id="speed-group" aria-label="Playback speed">
               <button type="button" class="seg-btn" id="spd-01" data-speed="0.1">0.1×</button>
               <button type="button" class="seg-btn active" id="spd-025" data-speed="0.25">0.25×</button>
               <button type="button" class="seg-btn" id="spd-05" data-speed="0.5">0.5×</button>
@@ -160,7 +161,7 @@
                 max="1000"
                 value="0"
                 step="1"
-                aria-label="Позиция времени трассировки"
+                aria-label="Trace timeline scrubber"
               />
             </div>
 
@@ -175,29 +176,29 @@
 
         <!-- View Switcher -->
         <div class="view-tabs-bar">
-          <nav class="view-tabs" role="tablist" aria-label="Режимы визуализации">
+          <nav class="view-tabs" role="tablist" aria-label="Visualizer views">
             <button type="button" class="tab-btn active" role="tab" id="view-tab-gmp" data-view="gmp" aria-selected="true">
-              Сцена G-M-P и GC
+              <span data-i18n="viewGMP">Сцена G-M-P и GC</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-timeline" data-view="timeline" aria-selected="false">
-              Таймлайн (Gantt)
+              <span data-i18n="viewTimeline">Таймлайн (Gantt)</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-graph" data-view="graph" aria-selected="false">
-              Граф G
+              <span data-i18n="viewGraph">Граф G</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-gc" data-view="gc" aria-selected="false">
-              Память и GC
+              <span data-i18n="viewGC">Память и GC</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-inspector" data-view="inspector" aria-selected="false">
-              Горутины и события <span class="badge-count" id="leak-count-badge" hidden>0</span>
+              <span data-i18n="viewInspector">Горутины и события</span> <span class="badge-count" id="leak-count-badge" hidden>0</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-compare" data-view="compare" aria-selected="false">
-              Сравнение A/B <span class="badge-count teal" id="compare-pinned-badge" hidden>A</span>
+              <span data-i18n="viewCompare">Сравнение A/B</span> <span class="badge-count teal" id="compare-pinned-badge" hidden>A</span>
             </button>
           </nav>
 
           <div class="run-stats-strip" id="run-stats-strip">
-            <button type="button" class="btn btn-sm" id="pin-run-btn" title="Закрепить текущий прогон как Эталон A для сравнения">📌 Эталон A</button>
+            <button type="button" class="btn btn-sm" id="pin-run-btn" data-i18n="pinRunBtn" title="Pin Baseline A">📌 Эталон A</button>
             <span>G: <b id="stat-g-count">0</b></span>
             <span>GC: <b id="stat-gc-count">0</b></span>
             <span>Δ: <b id="stat-dur">0 мс</b></span>
@@ -217,20 +218,20 @@
           <div class="view-panel" id="view-timeline" role="tabpanel" aria-labelledby="view-tab-timeline">
             <div class="timeline-toolbar">
               <div class="toolbar-inline">
-                <span class="control-label">Масштаб</span>
+                <span class="control-label" data-i18n="tlZoom">Масштаб</span>
                 <button type="button" class="btn btn-sm" id="tl-zoom-out">−</button>
                 <span class="mono tabular" id="tl-zoom-label">1.0×</span>
                 <button type="button" class="btn btn-sm" id="tl-zoom-in">+</button>
-                <button type="button" class="btn btn-sm" id="tl-zoom-fit">Весь интервал</button>
+                <button type="button" class="btn btn-sm" id="tl-zoom-fit" data-i18n="tlFit">Весь интервал</button>
               </div>
               <div class="toolbar-inline">
                 <label class="check-label">
                   <input type="checkbox" id="tl-show-system" />
-                  Показать системные
+                  <span data-i18n="tlShowSys">Показать системные</span>
                 </label>
                 <label class="check-label">
                   <input type="checkbox" id="tl-show-edges" checked />
-                  Стрелки spawn/unblock
+                  <span data-i18n="tlShowEdges">Стрелки spawn/unblock</span>
                 </label>
               </div>
             </div>

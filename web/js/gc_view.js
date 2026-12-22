@@ -2,6 +2,7 @@
 // CPU split bar, GC Cycles table, and GOGC educational summary.
 
 import { formatBytes, formatMs } from './gmp_stage.js';
+import { isEn } from './i18n.js';
 
 function escapeHtml(s) {
   return String(s ?? '')
@@ -27,8 +28,9 @@ function getThemeColors() {
 }
 
 export function renderGCView(root, trace, memSummary, goGC, tNs, onSeek) {
+  const en = isEn();
   if (!trace) {
-    root.innerHTML = `<div class="empty-state">Запустите код, чтобы увидеть метрики памяти и циклы сборки мусора.</div>`;
+    root.innerHTML = `<div class="empty-state">${en ? 'Run code to inspect memory metrics and GC cycles.' : 'Запустите код, чтобы увидеть метрики памяти и циклы сборки мусора.'}</div>`;
     return;
   }
 
@@ -49,29 +51,35 @@ export function renderGCView(root, trace, memSummary, goGC, tNs, onSeek) {
   const pausePct = (pauseCPU / totalCPU) * 100;
 
   const gogcText = goGC === -1
-    ? 'GC отключён (GOGC=off): куча будет расти без автоматической сборки мусора.'
-    : `Текущий <b>GOGC=${goGC}%</b>: после каждого цикла новый порог <code>GC Goal</code> задаётся примерно как <code>Live × (1 + ${goGC}/100)</code>. Уменьшите GOGC до 20–50%, чтобы увидеть более частые циклы и работу Mark Assist.`;
+    ? (en ? 'GC disabled (GOGC=off): heap grows without automatic garbage collection.' : 'GC отключён (GOGC=off): куча будет расти без автоматической сборки мусора.')
+    : (en
+      ? `Current <b>GOGC=${goGC}%</b>: after each cycle, the next <code>GC Goal</code> is set to roughly <code>Live × (1 + ${goGC}/100)</code>. Lower GOGC to 20–50% to observe frequent cycles and Mark Assist.`
+      : `Текущий <b>GOGC=${goGC}%</b>: после каждого цикла новый порог <code>GC Goal</code> задаётся примерно как <code>Live × (1 + ${goGC}/100)</code>. Уменьшите GOGC до 20–50%, чтобы увидеть более частые циклы и работу Mark Assist.`);
+
+  const tracedNote = ms.numGC && ms.numGC !== cycles.length
+    ? (en ? ` (traced: ${cycles.length})` : ` (в трассе: ${cycles.length})`)
+    : '';
 
   root.innerHTML = `
     <div class="gc-kpis">
       <div class="kpi-tile">
-        <div class="kpi-label">Циклов GC${ms.numGC && ms.numGC !== cycles.length ? ` (в трассе: ${cycles.length})` : ''}</div>
+        <div class="kpi-label">${en ? 'GC Cycles' : 'Циклов GC'}${tracedNote}</div>
         <div class="kpi-val">${ms.numGC ?? cycles.length}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">Сумм. STW пауза</div>
+        <div class="kpi-label">${en ? 'Total STW Pause' : 'Сумм. STW пауза'}</div>
         <div class="kpi-val">${formatMs(totalPauseNs)}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">Средняя пауза</div>
+        <div class="kpi-label">${en ? 'Avg STW Pause' : 'Средняя пауза'}</div>
         <div class="kpi-val">${formatMs(avgPauseNs)}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">Всего выделено</div>
+        <div class="kpi-label">${en ? 'Total Allocated' : 'Всего выделено'}</div>
         <div class="kpi-val">${formatBytes(ms.totalAlloc || 0)}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">Финальная куча</div>
+        <div class="kpi-label">${en ? 'Final Heap' : 'Финальная куча'}</div>
         <div class="kpi-val">${formatBytes(ms.heapAlloc || 0)}</div>
       </div>
       <div class="kpi-tile">
@@ -82,23 +90,23 @@ export function renderGCView(root, trace, memSummary, goGC, tNs, onSeek) {
 
     <div class="panel-surface">
       <div class="panel-title-row">
-        <h2 class="panel-title">Heap Live против GC Goal</h2>
-        <span class="panel-subtitle">Кликните по графику для перемотки</span>
+        <h2 class="panel-title">${en ? 'Heap Live vs GC Goal' : 'Heap Live против GC Goal'}</h2>
+        <span class="panel-subtitle">${en ? 'Click chart to seek' : 'Кликните по графику для перемотки'}</span>
       </div>
       <div class="gc-chart-wrap">
         <canvas id="gc-heap-canvas"></canvas>
       </div>
       <div class="stage-legend" style="margin-top:8px;">
-        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-running)"></span>Heap Live (живые объекты)</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-stw)"></span>GC Goal (порог запуска GC)</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-mark-soft);border:1px solid var(--rt-gc-mark)"></span>Фаза Concurrent Mark</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-running)"></span>${en ? 'Heap Live (reachable objects)' : 'Heap Live (живые объекты)'}</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-stw)"></span>${en ? 'GC Goal (trigger threshold)' : 'GC Goal (порог запуска GC)'}</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-mark-soft);border:1px solid var(--rt-gc-mark)"></span>${en ? 'Concurrent Mark phase' : 'Фаза Concurrent Mark'}</span>
       </div>
     </div>
 
     <div class="panel-surface">
       <div class="panel-title-row">
-        <h2 class="panel-title">Распределение процессорного времени (User vs GC)</h2>
-        <span class="panel-subtitle">${(userCPU + gcCPU).toFixed(4)} CPU-с</span>
+        <h2 class="panel-title">${en ? 'CPU Time Split (User vs GC)' : 'Распределение процессорного времени (User vs GC)'}</h2>
+        <span class="panel-subtitle">${(userCPU + gcCPU).toFixed(4)} CPU-s</span>
       </div>
       <div class="cpu-split-bar">
         <div class="cpu-seg" style="width:${userPct.toFixed(1)}%;background:var(--rt-running)" title="User code"></div>
@@ -107,7 +115,7 @@ export function renderGCView(root, trace, memSummary, goGC, tNs, onSeek) {
         <div class="cpu-seg" style="width:${pausePct.toFixed(1)}%;background:var(--rt-gc-stw)" title="STW pause"></div>
       </div>
       <div class="cpu-legend tabular">
-        <span><b style="color:var(--rt-running)">●</b> Код (User): ${userPct.toFixed(1)}%</span>
+        <span><b style="color:var(--rt-running)">●</b> ${en ? 'User' : 'Код (User)'}: ${userPct.toFixed(1)}%</span>
         <span><b style="color:var(--rt-wait-chan)">●</b> GC Mark: ${bgGcPct.toFixed(1)}%</span>
         <span><b style="color:var(--rt-gc-assist)">●</b> Mark Assist: ${assistPct.toFixed(1)}%</span>
         <span><b style="color:var(--rt-gc-stw)">●</b> STW Pause: ${pausePct.toFixed(1)}%</span>
@@ -119,21 +127,21 @@ export function renderGCView(root, trace, memSummary, goGC, tNs, onSeek) {
 
     <div class="panel-surface">
       <div class="panel-title-row">
-        <h2 class="panel-title">Циклы сборки мусора (${cycles.length})</h2>
-        <span class="panel-subtitle">Нажмите на цикл, чтобы перейти к его началу</span>
+        <h2 class="panel-title">${en ? `Garbage Collection Cycles (${cycles.length})` : `Циклы сборки мусора (${cycles.length})`}</h2>
+        <span class="panel-subtitle">${en ? 'Click a cycle to jump to its start' : 'Нажмите на цикл, чтобы перейти к его началу'}</span>
       </div>
       ${cycles.length === 0
-        ? `<div class="pool-empty">Во время этого запуска циклы GC не сработали. Попробуйте пример «Сборщик мусора (GC) и рост кучи» или установите <code>GOGC=20%</code>.</div>`
+        ? `<div class="pool-empty">${en ? 'No GC cycles occurred during this run. Try the "Garbage Collector (GC)" preset or set <code>GOGC=20%</code>.' : 'Во время этого запуска циклы GC не сработали. Попробуйте пример «Сборщик мусора (GC) и рост кучи» или установите <code>GOGC=20%</code>.'}</div>`
         : `<div class="data-table-wrap">
             <table class="data-table tabular">
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Начало</th>
+                  <th>${en ? 'Start' : 'Начало'}</th>
                   <th>Mark</th>
                   <th>STW</th>
-                  <th>Heap до</th>
-                  <th>Heap после</th>
+                  <th>${en ? 'Heap Before' : 'Heap до'}</th>
+                  <th>${en ? 'Heap After' : 'Heap после'}</th>
                   <th>GC Goal</th>
                 </tr>
               </thead>

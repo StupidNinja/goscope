@@ -1,3 +1,5 @@
+import { isEn, escapeExplanation } from './i18n.js';
+
 // Synchronized Go code editor with syntax highlighting, line numbers,
 // Escape Analysis gutter badges, compile error markers, and active-line highlights.
 
@@ -208,24 +210,25 @@ export class GoEditor {
   }
 
   _buildLineTooltip(line) {
+    const en = isEn();
     const parts = [];
     const errs = this.errorsByLine.get(line) || [];
     for (const err of errs) {
-      parts.push(`<div class="tooltip-title">Ошибка (стр. ${line})</div><div>${escapeHtml(err.message)}</div>`);
+      parts.push(`<div class="tooltip-title">${en ? `Error (line ${line})` : `Ошибка (стр. ${line})`}</div><div>${escapeHtml(err.message)}</div>`);
     }
     const races = this.racesByLine?.get(line) || [];
     for (const r of races) {
-      parts.push(`<div class="tooltip-title" style="color:#FCA5A5">DATA RACE (стр. ${line})</div><div>${escapeHtml(r.summary)}</div>`);
+      parts.push(`<div class="tooltip-title" style="color:#FCA5A5">DATA RACE (${en ? 'line' : 'стр.'} ${line})</div><div>${escapeHtml(r.summary)}</div>`);
     }
     const notes = this.escapeNotesByLine.get(line) || [];
     if (notes.length > 0) {
-      parts.push(`<div class="tooltip-title">Анализ компилятора (стр. ${line})</div>`);
+      parts.push(`<div class="tooltip-title">${en ? `Compiler Analysis (line ${line})` : `Анализ компилятора (стр. ${line})`}</div>`);
       for (const n of notes.slice(0, 5)) {
         const tag = n.kind === 'heap' ? 'HEAP' : n.kind === 'stack' ? 'STACK' : 'INLINE';
-        parts.push(`<div style="margin-top:3px"><b>[${tag}]</b> ${escapeHtml(n.raw)}<br/><span style="opacity:0.8">${escapeHtml(n.explanationRu)}</span></div>`);
+        parts.push(`<div style="margin-top:3px"><b>[${tag}]</b> ${escapeHtml(n.raw)}<br/><span style="opacity:0.8">${escapeHtml(escapeExplanation(n))}</span></div>`);
       }
       if (notes.length > 5) {
-        parts.push(`<div style="margin-top:3px;opacity:0.75">… ещё ${notes.length - 5}</div>`);
+        parts.push(`<div style="margin-top:3px;opacity:0.75">${en ? `… +${notes.length - 5} more` : `… ещё ${notes.length - 5}`}</div>`);
       }
     }
     return parts.join('');

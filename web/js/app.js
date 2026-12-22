@@ -5,6 +5,7 @@ import { renderGCView, drawHeapChart } from './gc_view.js';
 import { InspectorView } from './inspector.js';
 import { renderCompareView } from './compare_view.js';
 import { GoroutineGraphView } from './graph_view.js';
+import { getLang, setLang, isEn, t, presetTitle, presetDesc, escapeExplanation } from './i18n.js';
 
 const state = {
   presets: [],
@@ -33,6 +34,7 @@ const els = {
   gmpGroup: document.getElementById('gomaxprocs-group'),
   gogcGroup: document.getElementById('gogc-group'),
   raceBtn: document.getElementById('race-toggle-btn'),
+  langBtn: document.getElementById('lang-toggle-btn'),
   themeBtn: document.getElementById('theme-toggle-btn'),
   fmtBtn: document.getElementById('fmt-btn'),
   runBtn: document.getElementById('run-btn'),
@@ -304,6 +306,49 @@ function findLatestEventAt(trace, tNs) {
   return ans;
 }
 
+function renderPresetOptions() {
+  const cur = state.currentPresetId;
+  els.presetSelect.innerHTML = state.presets
+    .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(presetTitle(p))}</option>`)
+    .join('');
+  if (cur) els.presetSelect.value = cur;
+  const activePreset = state.presets.find((p) => p.id === cur);
+  if (activePreset) {
+    els.presetDesc.textContent = presetDesc(activePreset);
+  }
+}
+
+function applyTranslations() {
+  if (els.langBtn) {
+    els.langBtn.textContent = getLang().toUpperCase();
+  }
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n;
+    if (key === 'runBtn' && state.running) {
+      el.textContent = t('runningBtn');
+    } else {
+      el.textContent = t(key);
+    }
+  });
+  els.pbPlay.textContent = state.playing ? t('pbPause') : t('pbPlay');
+  if (state.presets.length > 0) {
+    renderPresetOptions();
+  }
+  if (state.lastResponse) {
+    renderDrawer(state.lastResponse);
+    if (state.lastResponse.trace) {
+      const tr = state.lastResponse.trace;
+      els.statDur.textContent = formatMs(tr.durationNs);
+      timelineView.render();
+      graphView.refreshLocale();
+      inspectorView.render();
+      renderGCView(els.gcRoot, tr, state.lastResponse.memSummary, state.goGC, state.tNs, (ns, ln) => seekTo(ns, ln));
+      refreshCompareView();
+      renderAtCurrentTime();
+    }
+  }
+}
+
 function renderAtCurrentTime() {
   const resp = state.lastResponse;
   const trace = resp?.trace;
@@ -317,19 +362,19 @@ function renderAtCurrentTime() {
   if (ev) {
     els.caption.textContent = `${formatMs(ev.timeNs)} · ${ev.title}${ev.detail ? ' — ' + ev.detail : ''}`;
   } else {
-    els.caption.textContent = 'Начало трассировки программы';
+    els.caption.textContent = t('traceStartCaption');
   }
 
   const inSTW = (trace.gcPhases || []).some((p) => p.kind === 'stw' && state.tNs >= p.startNs && state.tNs <= p.endNs);
   const inMark = (trace.gcPhases || []).some((p) => p.kind === 'mark' && state.tNs >= p.startNs && state.tNs <= p.endNs);
   if (inSTW) {
-    els.captionPill.textContent = 'STW пауза';
+    els.captionPill.textContent = t('statusSTW');
     els.captionPill.className = 'caption-pill alert';
   } else if (inMark) {
     els.captionPill.textContent = 'GC Mark';
     els.captionPill.className = 'caption-pill';
   } else {
-    els.captionPill.textContent = state.playing ? 'Воспроизведение' : 'Пауза';
+    els.captionPill.textContent = state.playing ? t('statusPlaying') : t('statusPaused');
     els.captionPill.className = 'caption-pill';
   }
 
@@ -367,14 +412,13 @@ function play() {
     state.tNs = 0;
   }
   state.playing = true;
-  els.pbPlay.textContent = '❚❚ Пауза';
+  els.pbPlay.textContent = t('pbPause');
   state.lastFrameTs = performance.now();
 
   const step = (now) => {
     if (!state.playing) return;
     const dtMs = Math.min(50, now - state.lastFrameTs);
     state.lastFrameTs = now;
-    // Normalized playback: 1× plays entire trace in ~4 seconds for comfortable learning.
     const simRateNsPerMs = Math.max(1, state.durationNs / 4000);
     state.tNs += dtMs * simRateNsPerMs * state.speed;
     if (state.tNs >= state.durationNs) {
@@ -391,13 +435,13 @@ function play() {
 
 function pause() {
   state.playing = false;
-  els.pbPlay.textContent = '▶ Пуск';
+  els.pbPlay.textContent = t('pbPlay');
   if (state.rafId) {
     cancelAnimationFrame(state.rafId);
     state.rafId = null;
   }
   if (state.lastResponse?.trace) {
-    els.captionPill.textContent = 'Пауза';
+    els.captionPill.textContent = t('statusPaused');
   }
 }
 
@@ -428,7 +472,7 @@ function renderDrawer(resp) {
   if (resp.stdout) {
     outHtml += `<pre class="console-output">${escapeHtml(resp.stdout)}</pre>`;
   } else if (resp.ok) {
-    outHtml += `<div class="console-empty">Программа завершилась без вывода в stdout.</div>`;
+    outHtml += `<div class="console-empty">${t('noStdout')}</div>`;
   }
   if (resp.panic) {
     outHtml += `<div class="console-stderr">${escapeHtml(resp.panic)}</div>`;
@@ -438,20 +482,20 @@ function renderDrawer(resp) {
   if (resp.runtimeError) {
     outHtml += `<div class="console-stderr">${escapeHtml(resp.runtimeError)}</div>`;
   }
-  els.stdoutContainer.innerHTML = outHtml || `<div class="console-empty">Нет вывода.</div>`;
+  els.stdoutContainer.innerHTML = outHtml || `<div class="console-empty">${t('noStdout')}</div>`;
 
   // Escape notes tab
   const notes = resp.escapeNotes || [];
   els.escapeBadge.textContent = String(notes.length);
   if (notes.length === 0) {
-    els.escapeList.innerHTML = `<div class="console-empty">Компилятор не выдал заметок escape analysis для этого кода.</div>`;
+    els.escapeList.innerHTML = `<div class="console-empty">${t('noEscape')}</div>`;
   } else {
     els.escapeList.innerHTML = notes.map((n) => `
       <div class="escape-item" data-jump-line="${n.line}">
         <span class="esc-tag ${n.kind}">${n.kind === 'heap' ? 'heap' : n.kind === 'stack' ? 'stack' : 'inline'}</span>
         <div class="esc-content">
-          <div><span class="esc-line-ref">стр. ${n.line}:${n.col}</span><span class="esc-raw">${escapeHtml(n.raw)}</span></div>
-          <div class="esc-expl">${escapeHtml(n.explanationRu)}</div>
+          <div><span class="esc-line-ref">${t('lineRef')} ${n.line}:${n.col}</span><span class="esc-raw">${escapeHtml(n.raw)}</span></div>
+          <div class="esc-expl">${escapeHtml(escapeExplanation(n))}</div>
         </div>
       </div>
     `).join('');
@@ -468,15 +512,15 @@ function renderDrawer(resp) {
   }
   if (els.raceList) {
     if (!resp.raceEnabled) {
-      els.raceList.innerHTML = `<div class="console-empty">Детектор гонок отключён. Нажмите кнопку <code>-race</code> на верхней панели и запустите код.</div>`;
+      els.raceList.innerHTML = `<div class="console-empty">${t('raceDisabled')}</div>`;
     } else if (races.length === 0) {
-      els.raceList.innerHTML = `<div class="console-empty">✓ Гонок данных не обнаружено (<code>go build -race</code>).</div>`;
+      els.raceList.innerHTML = `<div class="console-empty">${t('raceClean')}</div>`;
     } else {
       els.raceList.innerHTML = races.map((rf, idx) => {
         const firstLine = (rf.lines && rf.lines[0]) || 0;
         const accessesHtml = (rf.accesses || []).map((a) => `
           <div class="esc-expl">
-            <b>${escapeHtml(a.op)}</b> (${escapeHtml(a.goroutine)})${a.file ? ` · <span class="mono">${escapeHtml(a.file)}:${a.line}</span>` : ''}${a.func ? ` в <code>${escapeHtml(a.func)}</code>` : ''}
+            <b>${escapeHtml(a.op)}</b> (${escapeHtml(a.goroutine)})${a.file ? ` · <span class="mono">${escapeHtml(a.file)}:${a.line}</span>` : ''}${a.func ? ` (${isEn() ? 'in' : 'в'} <code>${escapeHtml(a.func)}</code>)` : ''}
           </div>
         `).join('');
         return `
@@ -505,13 +549,13 @@ function renderDrawer(resp) {
   els.errorsBadge.className = errCount > 0 ? 'badge-count warn' : 'badge-count';
 
   if (errCount === 0) {
-    els.errorsList.innerHTML = `<div class="console-empty">Ошибок компиляции и выполнения нет.</div>`;
+    els.errorsList.innerHTML = `<div class="console-empty">${t('noErrors')}</div>`;
   } else if (errs.length > 0) {
     els.errorsList.innerHTML = errs.map((err) => `
       <div class="error-item" data-jump-line="${err.line}">
         <span class="esc-tag error">ERR</span>
         <div class="esc-content">
-          <div><span class="esc-line-ref">стр. ${err.line}:${err.col}</span><span class="esc-raw">${escapeHtml(err.message)}</span></div>
+          <div><span class="esc-line-ref">${t('lineRef')} ${err.line}:${err.col}</span><span class="esc-raw">${escapeHtml(err.message)}</span></div>
         </div>
       </div>
     `).join('');
@@ -538,8 +582,8 @@ async function runCode() {
   state.running = true;
   els.runBtn.disabled = true;
   els.runSpinner.hidden = false;
-  els.runLabel.textContent = 'Запуск…';
-  els.captionPill.textContent = state.race ? 'Компиляция (-race)…' : 'Компиляция…';
+  els.runLabel.textContent = t('runningBtn');
+  els.captionPill.textContent = state.race ? t('compilingRace') : t('compiling');
 
   try {
     const res = await fetch('/api/run', {
@@ -562,7 +606,6 @@ async function runCode() {
     const trace = resp.trace;
     if (trace) {
       state.durationNs = Math.max(1, trace.durationNs || 1);
-      // Land at a compelling initial moment (~18% in) so user immediately sees running G's & activity.
       state.tNs = Math.round(state.durationNs * 0.18);
 
       const userGs = (trace.goroutines || []).filter((g) => !g.isSystem);
@@ -592,18 +635,18 @@ async function runCode() {
     } else {
       state.durationNs = 0;
       state.tNs = 0;
-      els.caption.textContent = resp.compileError ? 'Исправьте ошибки компиляции и нажмите «Запустить».' : 'Трассировка недоступна.';
-      els.captionPill.textContent = 'Ошибка';
+      els.caption.textContent = resp.compileError ? t('fixErrorsCaption') : 'Trace unavailable.';
+      els.captionPill.textContent = t('statusError');
       els.captionPill.className = 'caption-pill alert';
     }
   } catch (err) {
-    showToast(`Ошибка сети: ${err.message}`);
-    els.captionPill.textContent = 'Ошибка сети';
+    showToast(`Network error: ${err.message}`);
+    els.captionPill.textContent = t('statusError');
   } finally {
     state.running = false;
     els.runBtn.disabled = false;
     els.runSpinner.hidden = true;
-    els.runLabel.textContent = 'Запустить';
+    els.runLabel.textContent = t('runBtn');
   }
 }
 
@@ -617,12 +660,12 @@ async function formatCode() {
     const data = await res.json();
     if (data.ok) {
       editor.setValue(data.code);
-      showToast('Код отформатирован (gofmt)');
+      showToast(t('toastFmt'));
     } else {
       showToast(`gofmt: ${data.error}`);
     }
   } catch (err) {
-    showToast(`Ошибка форматирования: ${err.message}`);
+    showToast(`Format error: ${err.message}`);
   }
 }
 
@@ -631,7 +674,7 @@ function selectPreset(id, autoRun = false) {
   if (!preset) return;
   state.currentPresetId = id;
   els.presetSelect.value = id;
-  els.presetDesc.textContent = preset.description;
+  els.presetDesc.textContent = presetDesc(preset);
   editor.setValue(preset.code);
   editor.setDiagnostics([], [], []);
   editor.setActiveLines([]);
@@ -744,6 +787,13 @@ function bindControls() {
     });
   }
 
+  if (els.langBtn) {
+    els.langBtn.addEventListener('click', () => {
+      setLang(getLang() === 'ru' ? 'en' : 'ru');
+      applyTranslations();
+    });
+  }
+
   els.runBtn.addEventListener('click', () => runCode());
   els.fmtBtn.addEventListener('click', () => formatCode());
 
@@ -798,18 +848,17 @@ async function boot() {
   initTheme();
   bindControls();
   initSplitters();
+  applyTranslations();
 
   try {
     const res = await fetch('/api/presets');
     state.presets = await res.json();
-    els.presetSelect.innerHTML = state.presets
-      .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`)
-      .join('');
+    renderPresetOptions();
     if (state.presets.length > 0) {
       selectPreset(state.presets[0].id, true);
     }
   } catch (err) {
-    showToast(`Не удалось загрузить примеры: ${err.message}`);
+    showToast(`Failed to load presets: ${err.message}`);
   }
 }
 

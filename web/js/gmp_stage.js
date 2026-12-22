@@ -1,5 +1,7 @@
 // Live G-M-P Scheduler & Garbage Collector stage renderer at timestamp tNs.
 
+import { isEn, formatBytesLocale, formatMsLocale } from './i18n.js';
+
 function escapeHtml(s) {
   return String(s ?? '')
     .replaceAll('&', '&amp;')
@@ -8,14 +10,11 @@ function escapeHtml(s) {
 }
 
 export function formatBytes(b) {
-  if (!b || b <= 0) return '0 Б';
-  if (b < 1024) return `${b} Б`;
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} КБ`;
-  return `${(b / (1024 * 1024)).toFixed(2)} МБ`;
+  return formatBytesLocale(b);
 }
 
 export function formatMs(ns) {
-  return `${(ns / 1e6).toFixed(2)} мс`;
+  return formatMsLocale(ns);
 }
 
 function findSpanAt(spans, tNs) {
@@ -61,7 +60,7 @@ function classifyWaitBucket(reason) {
 }
 
 function shortReasonLabel(reason) {
-  if (!reason) return 'ожидание';
+  if (!reason) return isEn() ? 'wait' : 'ожидание';
   const map = {
     'chan receive': 'chan <-',
     'chan send': '<- chan',
@@ -70,7 +69,7 @@ function shortReasonLabel(reason) {
     'sync mutex lock': 'Mutex',
     'sync.WaitGroup.Wait': 'WaitGroup',
     'sleep': 'Sleep',
-    'preempted': 'вытеснена',
+    'preempted': isEn() ? 'preempted' : 'вытеснена',
   };
   return map[reason] || reason;
 }
@@ -89,8 +88,9 @@ export function getActiveLinesAt(trace, tNs) {
 }
 
 export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
+  const en = isEn();
   if (!trace) {
-    root.innerHTML = `<div class="empty-state">Запустите код, чтобы увидеть живое состояние планировщика G-M-P и сборщика мусора.</div>`;
+    root.innerHTML = `<div class="empty-state">${en ? 'Run your code to inspect the live G-M-P scheduler and garbage collector.' : 'Запустите код, чтобы увидеть живое состояние планировщика G-M-P и сборщика мусора.'}</div>`;
     return;
   }
 
@@ -147,35 +147,50 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
   const goalPct = heapGoal > 0 ? Math.min(99, (heapGoal / heapMax) * 100) : 0;
   const highPressure = heapGoal > 0 && heapLive >= heapGoal * 0.85;
 
-  // Build recent causal edges around tNs.
   const recentEdges = (trace.edges || [])
     .filter((e) => e.timeNs <= tNs)
     .slice(-5)
     .reverse();
 
-  // Build contextual Russian runtime explainer.
   let explainerHtml = '';
   if (activeSTW) {
-    explainerHtml = `<strong>Пауза Stop-The-World (STW):</strong> рантайм временно остановил все пользовательские горутины (${escapeHtml(activeSTW.name)}), чтобы безопасно переключить фазу барьера записи сборщика мусора.`;
+    explainerHtml = en
+      ? `<strong>Stop-The-World (STW):</strong> the runtime briefly paused user goroutines (${escapeHtml(activeSTW.name)}) to toggle the GC write barrier safely.`
+      : `<strong>Пауза Stop-The-World (STW):</strong> рантайм временно остановил все пользовательские горутины (${escapeHtml(activeSTW.name)}), чтобы безопасно переключить фазу барьера записи сборщика мусора.`;
   } else if (activeMark && activeAssists.length > 0) {
-    explainerHtml = `<strong>GC Mark + Mark Assist:</strong> куча быстро растёт во время конкурентной маркировки, поэтому горутина G${activeAssists[0].goId} временно помогает GC размечать живые объекты.`;
+    explainerHtml = en
+      ? `<strong>GC Mark + Mark Assist:</strong> rapid allocations triggered G${activeAssists[0].goId} to assist with concurrent pointer marking.`
+      : `<strong>GC Mark + Mark Assist:</strong> куча быстро растёт во время конкурентной маркировки, поэтому горутина G${activeAssists[0].goId} временно помогает GC размечать живые объекты.`;
   } else if (activeMark) {
-    explainerHtml = `<strong>Конкурентная маркировка (Concurrent Mark):</strong> GC обходит граф указателей параллельно с вашим кодом, помечая живые объекты (белый → серый → чёрный).`;
+    explainerHtml = en
+      ? `<strong>Concurrent Mark:</strong> GC traverses object pointers concurrently alongside your goroutines (tri-color white → grey → black).`
+      : `<strong>Конкурентная маркировка (Concurrent Mark):</strong> GC обходит граф указателей параллельно с вашим кодом, помечая живые объекты (белый → серый → чёрный).`;
   } else if (activeSweep) {
-    explainerHtml = `<strong>Инкрементальная очистка (Sweep):</strong> рантайм лениво возвращает свободные блоки памяти из предыдущего цикла GC по мере новых аллокаций.`;
+    explainerHtml = en
+      ? `<strong>Incremental Sweep:</strong> the runtime lazily reclaims unmarked spans from the previous GC cycle as new allocations occur.`
+      : `<strong>Инкрементальная очистка (Sweep):</strong> рантайм лениво возвращает свободные блоки памяти из предыдущего цикла GC по мере новых аллокаций.`;
   } else if (leaked.length > 0) {
-    explainerHtml = `<strong>Обнаружена возможная утечка горутин (${leaked.length}):</strong> к концу выполнения пользовательские горутины всё ещё заблокированы и не завершились. Откройте вкладку «Горутины и события».`;
+    explainerHtml = en
+      ? `<strong>Potential Goroutine Leak (${leaked.length}):</strong> user goroutines remained blocked when <code>main()</code> exited. Open "Goroutines & Events".`
+      : `<strong>Обнаружена возможная утечка горутин (${leaked.length}):</strong> к концу выполнения пользовательские горутины всё ещё заблокированы и не завершились. Откройте вкладку «Горутины и события».`;
   } else if (waitMutex.length > 0) {
-    explainerHtml = `<strong>Конкуренция за синхронизацию:</strong> ${waitMutex.length} горут. ожидают мьютекс/WaitGroup, освободив процессор P для других готовых задач.`;
+    explainerHtml = en
+      ? `<strong>Sync Contention:</strong> ${waitMutex.length} goroutine(s) are parked on a Mutex/WaitGroup, freeing P for runnable work.`
+      : `<strong>Конкуренция за синхронизацию:</strong> ${waitMutex.length} горут. ожидают мьютекс/WaitGroup, освободив процессор P для других готовых задач.`;
   } else if (waitChan.length > 0) {
-    explainerHtml = `<strong>Блокировка на каналах:</strong> ${waitChan.length} горут. припаркованы в ожидании чтения/записи канала — они не тратят CPU и проснутся по событию unblock.`;
+    explainerHtml = en
+      ? `<strong>Channel Parking:</strong> ${waitChan.length} goroutine(s) are parked waiting on a channel/select — consuming zero CPU until unblocked.`
+      : `<strong>Блокировка на каналах:</strong> ${waitChan.length} горут. припаркованы в ожидании чтения/записи канала — они не тратят CPU и проснутся по событию unblock.`;
   } else if (runnable.length > 0) {
-    explainerHtml = `<strong>Очередь Runnable (${runnable.length}):</strong> готовые к работе горутины ждут свободный логический процессор P. Увеличьте <code>GOMAXPROCS</code>, чтобы увидеть параллельное выполнение.`;
+    explainerHtml = en
+      ? `<strong>Runnable Queue (${runnable.length}):</strong> ready goroutines waiting for a free logical processor P. Increase <code>GOMAXPROCS</code> to run in parallel.`
+      : `<strong>Очередь Runnable (${runnable.length}):</strong> готовые к работе горутины ждут свободный логический процессор P. Увеличьте <code>GOMAXPROCS</code>, чтобы увидеть параллельное выполнение.`;
   } else {
-    explainerHtml = `<strong>Спокойный режим G-M-P:</strong> горутины (G) мультиплексируются на потоки ОС (M) через логические процессоры (P). Нажимайте <code>▶</code> или двигайте ползунок, чтобы разбирать каждый переход.`;
+    explainerHtml = en
+      ? `<strong>G-M-P Scheduler:</strong> goroutines (G) multiplex onto OS threads (M) via logical processors (P). Use <code>▶</code> or drag the scrubber to inspect transitions.`
+      : `<strong>Спокойный режим G-M-P:</strong> горутины (G) мультиплексируются на потоки ОС (M) через логические процессоры (P). Нажимайте <code>▶</code> или двигайте ползунок, чтобы разбирать каждый переход.`;
   }
 
-  // Build P slot cards.
   const procCards = [];
   for (let p = 0; p < numProcs; p++) {
     const ps = procActive.get(p);
@@ -184,7 +199,7 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
     else if (ps && ps.isGCAssist) slotCls += ' assist';
     else if (ps) slotCls += ' busy';
 
-    let body = `<div class="proc-idle-label">Свободен (ищет G в очереди)</div>`;
+    let body = `<div class="proc-idle-label">${en ? 'Idle (polling runqueue)' : 'Свободен (ищет G в очереди)'}</div>`;
     let mBadge = 'M —';
     if (ps) {
       mBadge = `M${ps.thread}`;
@@ -193,15 +208,15 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
         : ps.isGCWorker
           ? 'GC Background Worker'
           : ps.isSystem
-            ? 'Системная G'
-            : 'Пользовательская G';
+            ? (en ? 'System G' : 'Системная G')
+            : (en ? 'User G' : 'Пользовательская G');
       body = `
         <div class="proc-g-chip">
           <span class="g-name-strong">${escapeHtml(ps.goName)}</span>
           <span class="g-meta-line">${escapeHtml(roleLabel)}</span>
         </div>`;
     } else if (activeSTW) {
-      body = `<div class="g-meta-line" style="color:var(--rt-gc-stw);font-weight:600">Приостановлен (STW)</div>`;
+      body = `<div class="g-meta-line" style="color:var(--rt-gc-stw);font-weight:600">${en ? 'Paused (STW)' : 'Приостановлен (STW)'}</div>`;
     }
 
     procCards.push(`
@@ -246,11 +261,10 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
     ` : ''}
 
     <div class="stage-grid">
-      <!-- Left column: Processors & Queues -->
       <div style="display:flex;flex-direction:column;gap:12px;">
         <div class="panel-surface">
           <div class="panel-title-row">
-            <h2 class="panel-title">Логические процессоры (P) и потоки ОС (M)</h2>
+            <h2 class="panel-title">${en ? 'Logical Processors (P) & OS Threads (M)' : 'Логические процессоры (P) и потоки ОС (M)'}</h2>
             <span class="panel-subtitle">GOMAXPROCS=${numProcs}</span>
           </div>
           <div class="procs-grid">${procCards.join('')}</div>
@@ -258,29 +272,29 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
 
         <div class="panel-surface">
           <div class="panel-title-row">
-            <h2 class="panel-title">Очередь Runnable и ожидания</h2>
-            <span class="panel-subtitle">Активных G ≈ ${gCountAtT}</span>
+            <h2 class="panel-title">${en ? 'Runnable Queue & Wait Pools' : 'Очередь Runnable и ожидания'}</h2>
+            <span class="panel-subtitle">${en ? 'Active G' : 'Активных G'} ≈ ${gCountAtT}</span>
           </div>
 
           <div class="pool-group">
-            <div class="pool-group-label">Runnable — готовы к запуску (${runnable.length})</div>
-            ${renderPool(runnable, 'runnable', 'Очередь пуста', false)}
+            <div class="pool-group-label">${en ? `Runnable — ready to run (${runnable.length})` : `Runnable — готовы к запуску (${runnable.length})`}</div>
+            ${renderPool(runnable, 'runnable', en ? 'Queue empty' : 'Очередь пуста', false)}
           </div>
 
           <div class="pool-group">
-            <div class="pool-group-label">Wait: каналы и select (${waitChan.length})</div>
-            ${renderPool(waitChan, 'chan', 'Нет ожидающих каналов', true)}
+            <div class="pool-group-label">${en ? `Wait: Channels & select (${waitChan.length})` : `Wait: каналы и select (${waitChan.length})`}</div>
+            ${renderPool(waitChan, 'chan', en ? 'No channel waiters' : 'Нет ожидающих каналов', true)}
           </div>
 
           <div class="pool-group">
             <div class="pool-group-label">Wait: Mutex / WaitGroup (${waitMutex.length})</div>
-            ${renderPool(waitMutex, 'mutex', 'Нет блокировок синхронизации', true)}
+            ${renderPool(waitMutex, 'mutex', en ? 'No sync blockers' : 'Нет блокировок синхронизации', true)}
           </div>
 
           <div class="pool-group">
-            <div class="pool-group-label">Wait: Sleep и Syscall (${waitSleep.length + syscalls.length})</div>
+            <div class="pool-group-label">${en ? `Wait: Sleep & Syscall (${waitSleep.length + syscalls.length})` : `Wait: Sleep и Syscall (${waitSleep.length + syscalls.length})`}</div>
             ${(waitSleep.length + syscalls.length) === 0
-              ? '<div class="pool-empty">Нет спящих или syscall горутин</div>'
+              ? `<div class="pool-empty">${en ? 'No sleeping or syscall goroutines' : 'Нет спящих или syscall горутин'}</div>`
               : `<div class="chip-pool">
                   ${waitSleep.slice(0, 10).map((it) => renderChip(it, 'sleep', shortReasonLabel(it.sp.reason))).join('')}
                   ${syscalls.slice(0, 6).map((it) => renderChip(it, 'syscall', 'syscall')).join('')}
@@ -290,7 +304,7 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
 
           ${leaked.length > 0 ? `
             <div class="pool-group">
-              <div class="pool-group-label" style="color:var(--rt-gc-stw)">⚠ Возможная утечка горутин (${leaked.length})</div>
+              <div class="pool-group-label" style="color:var(--rt-gc-stw)">⚠ ${en ? `Potential Goroutine Leak (${leaked.length})` : `Возможная утечка горутин (${leaked.length})`}</div>
               <div class="chip-pool">
                 ${leaked.map((g) => `<button type="button" class="g-chip leaked" data-open-inspector="1">G${g.id} · ${escapeHtml(g.entryFunc || 'goroutine')}</button>`).join('')}
               </div>
@@ -299,15 +313,14 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
         </div>
       </div>
 
-      <!-- Right column: Heap & GC chamber + Causal feed -->
       <div style="display:flex;flex-direction:column;gap:12px;">
         <div class="panel-surface">
           <div class="panel-title-row">
-            <h2 class="panel-title">Куча (Heap) и сборщик мусора (GC)</h2>
-            <span class="panel-subtitle">Циклов GC: ${memSummary?.numGC ?? (trace.gcCycles?.length || 0)}</span>
+            <h2 class="panel-title">${en ? 'Heap & Garbage Collector (GC)' : 'Куча (Heap) и сборщик мусора (GC)'}</h2>
+            <span class="panel-subtitle">${en ? 'GC Cycles' : 'Циклов GC'}: ${memSummary?.numGC ?? (trace.gcCycles?.length || 0)}</span>
           </div>
 
-          <div class="heap-bar-wrap" title="Живая куча относительно порога GC Goal">
+          <div class="heap-bar-wrap" title="Heap Live vs GC Goal">
             <div class="heap-bar-fill ${highPressure ? 'high' : ''}" style="width:${fillPct.toFixed(1)}%"></div>
             ${goalPct > 0 ? `<div class="heap-goal-line" style="left:${goalPct.toFixed(1)}%" title="GC Goal"></div>` : ''}
           </div>
@@ -330,11 +343,11 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
 
         <div class="panel-surface">
           <div class="panel-title-row">
-            <h2 class="panel-title">Последние переходы (spawn / unblock)</h2>
-            <span class="panel-subtitle">до ${formatMs(tNs)}</span>
+            <h2 class="panel-title">${en ? 'Recent Transitions (spawn / unblock)' : 'Последние переходы (spawn / unblock)'}</h2>
+            <span class="panel-subtitle">${en ? 'up to' : 'до'} ${formatMs(tNs)}</span>
           </div>
           ${recentEdges.length === 0
-            ? `<div class="pool-empty">Переместите ползунок вперёд, чтобы увидеть связи между горутинами.</div>`
+            ? `<div class="pool-empty">${en ? 'Scrub forward to inspect causal transitions.' : 'Переместите ползунок вперёд, чтобы увидеть связи между горутинами.'}</div>`
             : `<div class="edges-feed">
                 ${recentEdges.map((e) => `
                   <div class="edge-row" data-seek-ns="${e.timeNs}" ${e.file === 'main.go' && e.line ? `data-jump-line="${e.line}"` : ''}>
@@ -353,9 +366,9 @@ export function renderGMPStage(root, trace, tNs, memSummary, callbacks) {
     </div>
 
     <div class="stage-legend">
-      <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-running)"></span>Выполняется (Running)</span>
-      <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-runnable)"></span>В очереди (Runnable)</span>
-      <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-chan)"></span>Канал/select</span>
+      <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-running)"></span>${en ? 'Running' : 'Выполняется (Running)'}</span>
+      <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-runnable)"></span>${en ? 'Runnable' : 'В очереди (Runnable)'}</span>
+      <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-chan)"></span>${en ? 'Channel/select' : 'Канал/select'}</span>
       <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-mutex)"></span>Mutex/WG</span>
       <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-assist)"></span>GC Mark Assist</span>
       <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-stw)"></span>STW / GC Goal</span>

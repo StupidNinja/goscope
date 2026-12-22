@@ -2,6 +2,7 @@
 // runtime duration, GC cycles, STW pauses, heap allocations, escape analysis, and Heap Live curves.
 
 import { formatBytes, formatMs } from './gmp_stage.js';
+import { isEn } from './i18n.js';
 
 function escapeHtml(s) {
   return String(s ?? '')
@@ -56,7 +57,7 @@ function extractMetrics(snap) {
 
 function formatDelta(valA, valB, lowerIsBetter = true, formatter = String) {
   if (valA === valB) {
-    return `<span class="delta-pill neutral">0% (без изменений)</span>`;
+    return `<span class="delta-pill neutral">${isEn() ? '0% (unchanged)' : '0% (без изменений)'}</span>`;
   }
   const diff = valB - valA;
   let pctStr = '';
@@ -72,11 +73,12 @@ function formatDelta(valA, valB, lowerIsBetter = true, formatter = String) {
 }
 
 export function renderCompareView(root, baselineSnap, currentSnap, callbacks) {
+  const en = isEn();
   const mA = extractMetrics(baselineSnap);
   const mB = extractMetrics(currentSnap);
 
   if (!mB) {
-    root.innerHTML = `<div class="empty-state">Сначала запустите программу, чтобы собрать метрики для сравнения.</div>`;
+    root.innerHTML = `<div class="empty-state">${en ? 'Run your program first to collect metrics for comparison.' : 'Сначала запустите программу, чтобы собрать метрики для сравнения.'}</div>`;
     return;
   }
 
@@ -84,13 +86,15 @@ export function renderCompareView(root, baselineSnap, currentSnap, callbacks) {
     root.innerHTML = `
       <div class="panel-surface">
         <div class="panel-title-row">
-          <h2 class="panel-title">Сравнение запусков A / B</h2>
-          <span class="panel-subtitle">Эталон A не закреплён</span>
+          <h2 class="panel-title">${en ? 'A / B Run Comparison' : 'Сравнение запусков A / B'}</h2>
+          <span class="panel-subtitle">${en ? 'Baseline A not pinned' : 'Эталон A не закреплён'}</span>
         </div>
         <div class="explainer-box" style="margin-bottom:12px;">
-          Закрепите текущий запуск как <b>Эталон A</b> (кнопка <b>📌 Сравнить A</b> на верхней панели или ниже), затем измените <code>GOMAXPROCS</code>, <code>GOGC</code> или оптимизируйте код и нажмите <b>Запустить</b> — здесь появится точное сравнение метрик и графиков кучи.
+          ${en
+            ? 'Pin the current run as <b>Baseline A</b>, then change <code>GOMAXPROCS</code>, <code>GOGC</code>, or optimize your code and click <b>Run</b> to compare duration, GC pauses, allocations, and overlaid Heap Live curves.'
+            : 'Закрепите текущий запуск как <b>Эталон A</b>, затем измените <code>GOMAXPROCS</code>, <code>GOGC</code> или оптимизируйте код и нажмите <b>Запустить</b> — здесь появится точное сравнение метрик и графиков кучи.'}
         </div>
-        <button type="button" class="btn btn-primary" id="cmp-pin-now-btn">📌 Закрепить текущий запуск как Эталон A</button>
+        <button type="button" class="btn btn-primary" id="cmp-pin-now-btn">📌 ${en ? 'Pin Current Run as Baseline A' : 'Закрепить текущий запуск как Эталон A'}</button>
       </div>
     `;
     const btn = root.querySelector('#cmp-pin-now-btn');
@@ -99,15 +103,15 @@ export function renderCompareView(root, baselineSnap, currentSnap, callbacks) {
   }
 
   const rows = [
-    { name: 'Время выполнения', a: formatMs(mA.durationNs), b: formatMs(mB.durationNs), delta: formatDelta(mA.durationNs, mB.durationNs, true, formatMs) },
-    { name: 'Всего выделено в куче (TotalAlloc)', a: formatBytes(mA.totalAlloc), b: formatBytes(mB.totalAlloc), delta: formatDelta(mA.totalAlloc, mB.totalAlloc, true, formatBytes) },
-    { name: 'Пик живой кучи (Peak Heap Live)', a: formatBytes(mA.peakHeap), b: formatBytes(mB.peakHeap), delta: formatDelta(mA.peakHeap, mB.peakHeap, true, formatBytes) },
-    { name: 'Число аллокаций (Mallocs)', a: String(mA.mallocs), b: String(mB.mallocs), delta: formatDelta(mA.mallocs, mB.mallocs, true, String) },
-    { name: 'Циклов GC', a: String(mA.numGC), b: String(mB.numGC), delta: formatDelta(mA.numGC, mB.numGC, true, String) },
-    { name: 'Суммарная пауза STW', a: formatMs(mA.stwNs), b: formatMs(mB.stwNs), delta: formatDelta(mA.stwNs, mB.stwNs, true, formatMs) },
-    { name: 'Побегов в кучу (Escape to Heap)', a: String(mA.heapEscapes), b: String(mB.heapEscapes), delta: formatDelta(mA.heapEscapes, mB.heapEscapes, true, String) },
-    { name: 'Польз. горутин / Утечек', a: `${mA.goroutines} / ${mA.leaks}`, b: `${mB.goroutines} / ${mB.leaks}`, delta: formatDelta(mA.leaks, mB.leaks, true, String) },
-    { name: 'Гонок данных (-race)', a: mA.race ? String(mA.races) : 'off', b: mB.race ? String(mB.races) : 'off', delta: (mA.race && mB.race) ? formatDelta(mA.races, mB.races, true, String) : '<span class="delta-pill neutral">—</span>' },
+    { name: en ? 'Execution Duration' : 'Время выполнения', a: formatMs(mA.durationNs), b: formatMs(mB.durationNs), delta: formatDelta(mA.durationNs, mB.durationNs, true, formatMs) },
+    { name: en ? 'Total Heap Allocated (TotalAlloc)' : 'Всего выделено в куче (TotalAlloc)', a: formatBytes(mA.totalAlloc), b: formatBytes(mB.totalAlloc), delta: formatDelta(mA.totalAlloc, mB.totalAlloc, true, formatBytes) },
+    { name: en ? 'Peak Heap Live' : 'Пик живой кучи (Peak Heap Live)', a: formatBytes(mA.peakHeap), b: formatBytes(mB.peakHeap), delta: formatDelta(mA.peakHeap, mB.peakHeap, true, formatBytes) },
+    { name: en ? 'Heap Allocations (Mallocs)' : 'Число аллокаций (Mallocs)', a: String(mA.mallocs), b: String(mB.mallocs), delta: formatDelta(mA.mallocs, mB.mallocs, true, String) },
+    { name: en ? 'GC Cycles' : 'Циклов GC', a: String(mA.numGC), b: String(mB.numGC), delta: formatDelta(mA.numGC, mB.numGC, true, String) },
+    { name: en ? 'Total STW Pause' : 'Суммарная пауза STW', a: formatMs(mA.stwNs), b: formatMs(mB.stwNs), delta: formatDelta(mA.stwNs, mB.stwNs, true, formatMs) },
+    { name: en ? 'Variables Escaping to Heap' : 'Побегов в кучу (Escape to Heap)', a: String(mA.heapEscapes), b: String(mB.heapEscapes), delta: formatDelta(mA.heapEscapes, mB.heapEscapes, true, String) },
+    { name: en ? 'User Goroutines / Leaks' : 'Польз. горутин / Утечек', a: `${mA.goroutines} / ${mA.leaks}`, b: `${mB.goroutines} / ${mB.leaks}`, delta: formatDelta(mA.leaks, mB.leaks, true, String) },
+    { name: en ? 'Data Races (-race)' : 'Гонок данных (-race)', a: mA.race ? String(mA.races) : 'off', b: mB.race ? String(mB.races) : 'off', delta: (mA.race && mB.race) ? formatDelta(mA.races, mB.races, true, String) : '<span class="delta-pill neutral">—</span>' },
   ];
 
   const cfgTag = (m) => `P=${m.goMaxProcs} · GOGC=${m.goGC === -1 ? 'off' : m.goGC + '%'}${m.race ? ' · -race' : ''}`;
@@ -116,21 +120,21 @@ export function renderCompareView(root, baselineSnap, currentSnap, callbacks) {
     <div class="panel-surface">
       <div class="panel-title-row">
         <div>
-          <h2 class="panel-title">Сравнение прогонов: Эталон A vs Текущий B</h2>
+          <h2 class="panel-title">${en ? 'Run Comparison: Baseline A vs Current B' : 'Сравнение прогонов: Эталон A vs Текущий B'}</h2>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm" id="cmp-replace-btn">Обновить A текущим</button>
-          <button type="button" class="btn btn-sm" id="cmp-clear-btn">Сбросить A</button>
+          <button type="button" class="btn btn-sm" id="cmp-replace-btn">${en ? 'Replace A with Current' : 'Обновить A текущим'}</button>
+          <button type="button" class="btn btn-sm" id="cmp-clear-btn">${en ? 'Clear A' : 'Сбросить A'}</button>
         </div>
       </div>
 
       <div class="cmp-cards-row">
         <div class="cmp-badge-card run-a">
-          <div class="kpi-label">Эталон A · ${escapeHtml(mA.label || '')}</div>
+          <div class="kpi-label">${en ? 'Baseline A' : 'Эталон A'} · ${escapeHtml(mA.label || '')}</div>
           <div class="mono" style="font-weight:700;">${escapeHtml(cfgTag(mA))}</div>
         </div>
         <div class="cmp-badge-card run-b">
-          <div class="kpi-label">Текущий запуск B</div>
+          <div class="kpi-label">${en ? 'Current Run B' : 'Текущий запуск B'}</div>
           <div class="mono" style="font-weight:700;">${escapeHtml(cfgTag(mB))}</div>
         </div>
       </div>
@@ -139,10 +143,10 @@ export function renderCompareView(root, baselineSnap, currentSnap, callbacks) {
         <table class="data-table tabular">
           <thead>
             <tr>
-              <th>Метрика</th>
-              <th>Эталон A</th>
-              <th>Текущий B</th>
-              <th>Разница (B − A)</th>
+              <th>${en ? 'Metric' : 'Метрика'}</th>
+              <th>${en ? 'Baseline A' : 'Эталон A'}</th>
+              <th>${en ? 'Current B' : 'Текущий B'}</th>
+              <th>${en ? 'Delta (B − A)' : 'Разница (B − A)'}</th>
             </tr>
           </thead>
           <tbody>
@@ -161,15 +165,15 @@ export function renderCompareView(root, baselineSnap, currentSnap, callbacks) {
 
     <div class="panel-surface">
       <div class="panel-title-row">
-        <h2 class="panel-title">Наложение кривых Heap Live (A vs B)</h2>
-        <span class="panel-subtitle">Нормализовано по общей шкале времени</span>
+        <h2 class="panel-title">${en ? 'Heap Live Overlay (A vs B)' : 'Наложение кривых Heap Live (A vs B)'}</h2>
+        <span class="panel-subtitle">${en ? 'Aligned on shared time axis' : 'Нормализовано по общей шкале времени'}</span>
       </div>
       <div class="gc-chart-wrap" style="height:220px;">
         <canvas id="cmp-heap-canvas"></canvas>
       </div>
       <div class="stage-legend" style="margin-top:8px;">
-        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-chan)"></span>Эталон A (${escapeHtml(cfgTag(mA))})</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-running)"></span>Текущий B (${escapeHtml(cfgTag(mB))})</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-chan)"></span>${en ? 'Baseline A' : 'Эталон A'} (${escapeHtml(cfgTag(mA))})</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-running)"></span>${en ? 'Current B' : 'Текущий B'} (${escapeHtml(cfgTag(mB))})</span>
       </div>
     </div>
   `;

@@ -2,6 +2,7 @@
 // causal spawn/unblock arrows, stdout pins, zoom/pan/scrub, and rich hover tooltips.
 
 import { formatMs } from './gmp_stage.js';
+import { isEn } from './i18n.js';
 
 function getThemeColors() {
   const cs = getComputedStyle(document.documentElement);
@@ -127,12 +128,13 @@ export class TimelineView {
   _buildRows() {
     const rows = [];
     if (!this.trace) return rows;
+    const en = isEn();
 
-    rows.push({ kind: 'gc', label: 'GC Фазы', sub: 'STW / Mark / Sweep' });
+    rows.push({ kind: 'gc', label: en ? 'GC Phases' : 'GC Фазы', sub: 'STW / Mark / Sweep' });
 
     const numProcs = Math.max(1, this.trace.numProcs || 1);
     for (let p = 0; p < numProcs; p++) {
-      rows.push({ kind: 'proc', proc: p, label: `Proc P${p}`, sub: 'Потоки M' });
+      rows.push({ kind: 'proc', proc: p, label: `Proc P${p}`, sub: en ? 'Threads M' : 'Потоки M' });
     }
 
     for (const g of this.trace.goroutines || []) {
@@ -141,7 +143,7 @@ export class TimelineView {
         kind: 'g',
         g,
         label: g.name,
-        sub: g.leaked ? '⚠ Утечка' : g.isSystem ? 'system' : `${formatMs(g.execNs)} cpu`,
+        sub: g.leaked ? (en ? '⚠ Leak' : '⚠ Утечка') : g.isSystem ? 'system' : `${formatMs(g.execNs)} cpu`,
       });
     }
     return rows;
@@ -212,7 +214,7 @@ export class TimelineView {
     ctx.fillStyle = colors.inkSec;
     ctx.textAlign = 'left';
     ctx.font = '600 11px Inter, sans-serif';
-    ctx.fillText('Ресурс / Горутина', 10, this.rulerH / 2);
+    ctx.fillText(isEn() ? 'Resource / Goroutine' : 'Ресурс / Горутина', 10, this.rulerH / 2);
 
     this.hitRects = [];
     this.rowMap.clear();

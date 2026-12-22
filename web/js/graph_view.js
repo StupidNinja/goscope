@@ -3,6 +3,7 @@
 // aggregated spawn / unblock directed edges (with drag-to-reposition & tooltips).
 
 import { formatMs } from './gmp_stage.js';
+import { isEn } from './i18n.js';
 
 function escapeHtml(s) {
   return String(s ?? '')
@@ -78,9 +79,16 @@ export class GoroutineGraphView {
     this.renderCanvas();
   }
 
+  refreshLocale() {
+    this._buildMount();
+    this._computeGraph();
+    this.renderCanvas();
+  }
+
   _buildMount() {
+    const en = isEn();
     if (!this.trace) {
-      this.root.innerHTML = `<div class="empty-state">Запустите код, чтобы увидеть топологию связей горутин.</div>`;
+      this.root.innerHTML = `<div class="empty-state">${en ? 'Run code to inspect the goroutine interaction topology.' : 'Запустите код, чтобы увидеть топологию связей горутин.'}</div>`;
       this.canvas = null;
       return;
     }
@@ -91,15 +99,15 @@ export class GoroutineGraphView {
     this.root.innerHTML = `
       <div class="timeline-toolbar">
         <div class="toolbar-inline">
-          <span class="panel-title" style="margin:0;">Граф взаимодействия горутин</span>
+          <span class="panel-title" style="margin:0;">${en ? 'Goroutine Interaction Graph' : 'Граф взаимодействия горутин'}</span>
           <span class="panel-subtitle" id="gg-stats-label"></span>
         </div>
         <div class="toolbar-inline">
           <label class="check-label">
             <input type="checkbox" id="gg-show-system" ${this.showSystem ? 'checked' : ''} />
-            Системные (${sysCount})
+            ${en ? 'System' : 'Системные'} (${sysCount})
           </label>
-          <button type="button" class="btn btn-sm" id="gg-reset-layout">Сбросить раскладку</button>
+          <button type="button" class="btn btn-sm" id="gg-reset-layout">${en ? 'Reset layout' : 'Сбросить раскладку'}</button>
         </div>
       </div>
 
@@ -110,10 +118,10 @@ export class GoroutineGraphView {
       </div>
 
       <div class="stage-legend">
-        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-running)"></span>Сплошная стрелка: spawn (go func)</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-chan)"></span>Пунктирная дуга: unblock (канал / Mutex / WG)</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-stw)"></span>Красный контур: утечка горутины</span>
-        <span class="legend-item">Узлы можно перетаскивать мышью</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-running)"></span>${en ? 'Solid arrow: spawn (go func)' : 'Сплошная стрелка: spawn (go func)'}</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-chan)"></span>${en ? 'Dashed arc: unblock (channel / Mutex / WG)' : 'Пунктирная дуга: unblock (канал / Mutex / WG)'}</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-stw)"></span>${en ? 'Red ring: leaked goroutine' : 'Красный контур: утечка горутины'}</span>
+        <span class="legend-item">${en ? 'Drag nodes to rearrange' : 'Узлы можно перетаскивать мышью'}</span>
       </div>
     `;
 
@@ -223,7 +231,9 @@ export class GoroutineGraphView {
 
     const lbl = this.root.querySelector('#gg-stats-label');
     if (lbl) {
-      lbl.textContent = `Узлов: ${this.nodes.length} · Связей: ${this.edges.length}`;
+      lbl.textContent = isEn()
+        ? `Nodes: ${this.nodes.length} · Edges: ${this.edges.length}`
+        : `Узлов: ${this.nodes.length} · Связей: ${this.edges.length}`;
     }
   }
 

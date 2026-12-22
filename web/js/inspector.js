@@ -1,6 +1,7 @@
 // Goroutines stats table (with Leak Detection badges) and filterable Runtime Events log.
 
 import { formatMs } from './gmp_stage.js';
+import { isEn } from './i18n.js';
 
 function escapeHtml(s) {
   return String(s ?? '')
@@ -25,8 +26,9 @@ export class InspectorView {
   }
 
   render() {
+    const en = isEn();
     if (!this.trace) {
-      this.root.innerHTML = `<div class="empty-state">Запустите программу, чтобы увидеть таблицу горутин и журнал событий рантайма.</div>`;
+      this.root.innerHTML = `<div class="empty-state">${en ? 'Run code to inspect the goroutine table and runtime event log.' : 'Запустите программу, чтобы увидеть таблицу горутин и журнал событий рантайма.'}</div>`;
       return;
     }
 
@@ -51,43 +53,43 @@ export class InspectorView {
     this.root.innerHTML = `
       ${leakedCount > 0 ? `
         <div class="stw-banner">
-          <span>⚠ Детектор утечек: ${leakedCount} горут. не завершились к выходу из main()</span>
-          <span class="mono">Проверьте блокировки каналов/мьютексов</span>
+          <span>⚠ ${en ? `Leak Detector: ${leakedCount} goroutine(s) did not exit before main() returned` : `Детектор утечек: ${leakedCount} горут. не завершились к выходу из main()`}</span>
+          <span class="mono">${en ? 'Check channel / mutex blocks' : 'Проверьте блокировки каналов/мьютексов'}</span>
         </div>
       ` : ''}
 
       <div class="panel-surface">
         <div class="panel-title-row">
-          <h2 class="panel-title">Горутины (${visibleGs.length})</h2>
+          <h2 class="panel-title">${en ? `Goroutines (${visibleGs.length})` : `Горутины (${visibleGs.length})`}</h2>
           <label class="check-label">
             <input type="checkbox" id="ins-show-system" ${this.showSystem ? 'checked' : ''} />
-            Показать системные (${allGs.length - allGs.filter((g) => !g.isSystem).length})
+            ${en ? 'Show system' : 'Показать системные'} (${allGs.length - allGs.filter((g) => !g.isSystem).length})
           </label>
         </div>
         <div class="data-table-wrap">
           <table class="data-table tabular">
             <thead>
               <tr>
-                <th>Горутина</th>
-                <th>Статус</th>
+                <th>${en ? 'Goroutine' : 'Горутина'}</th>
+                <th>${en ? 'Status' : 'Статус'}</th>
                 <th>Exec</th>
                 <th>Runnable</th>
                 <th>Wait</th>
                 <th>GC Assist</th>
-                <th>Создана</th>
+                <th>${en ? 'Spawned' : 'Создана'}</th>
               </tr>
             </thead>
             <tbody>
               ${visibleGs.map((g) => {
                 const status = g.leaked
-                  ? `<span class="status-pill leak">Возможная утечка!</span>`
+                  ? `<span class="status-pill leak">${en ? 'Potential leak!' : 'Возможная утечка!'}</span>`
                   : g.isGCWorker
                     ? `<span class="status-pill gc">GC Worker</span>`
                     : g.isSystem
-                      ? `<span class="status-pill sys">Системная</span>`
+                      ? `<span class="status-pill sys">${en ? 'System' : 'Системная'}</span>`
                       : g.exited
-                        ? `<span class="status-pill ok">Завершена</span>`
-                        : `<span class="status-pill sys">Активна</span>`;
+                        ? `<span class="status-pill ok">${en ? 'Exited' : 'Завершена'}</span>`
+                        : `<span class="status-pill sys">${en ? 'Active' : 'Активна'}</span>`;
                 const loc = g.createFile === 'main.go' && g.createLine > 0 ? `main.go:${g.createLine}` : (g.createdBy >= 0 ? `G${g.createdBy}` : '—');
                 return `
                   <tr class="${g.leaked ? 'is-leaked' : ''}" data-g-seek="${g.startNs}" data-g-line="${g.createFile === 'main.go' ? (g.createLine || 0) : 0}">
@@ -111,31 +113,31 @@ export class InspectorView {
 
       <div class="panel-surface">
         <div class="panel-title-row">
-          <h2 class="panel-title">Журнал событий рантайма (${events.length})</h2>
-          <span class="panel-subtitle">Клик перематывает ползунок и подсвечивает строку</span>
+          <h2 class="panel-title">${en ? `Runtime Event Log (${events.length})` : `Журнал событий рантайма (${events.length})`}</h2>
+          <span class="panel-subtitle">${en ? 'Click to scrub & highlight line' : 'Клик перематывает ползунок и подсвечивает строку'}</span>
         </div>
         <div class="events-toolbar">
           <div class="segmented" id="ins-filter-group">
-            <button type="button" class="seg-btn ${this.eventFilter === 'all' ? 'active' : ''}" data-filter="all">Все</button>
-            <button type="button" class="seg-btn ${this.eventFilter === 'sched' ? 'active' : ''}" data-filter="sched">Горутины</button>
+            <button type="button" class="seg-btn ${this.eventFilter === 'all' ? 'active' : ''}" data-filter="all">${en ? 'All' : 'Все'}</button>
+            <button type="button" class="seg-btn ${this.eventFilter === 'sched' ? 'active' : ''}" data-filter="sched">${en ? 'Goroutines' : 'Горутины'}</button>
             <button type="button" class="seg-btn ${this.eventFilter === 'gc' ? 'active' : ''}" data-filter="gc">GC</button>
-            <button type="button" class="seg-btn ${this.eventFilter === 'io' ? 'active' : ''}" data-filter="io">Вывод</button>
+            <button type="button" class="seg-btn ${this.eventFilter === 'io' ? 'active' : ''}" data-filter="io">${en ? 'Output' : 'Вывод'}</button>
           </div>
-          <input type="search" class="search-input" id="ins-search-input" placeholder="Фильтр по G#, причине…" value="${escapeHtml(this.search)}" />
+          <input type="search" class="search-input" id="ins-search-input" placeholder="${en ? 'Filter by G#, reason…' : 'Фильтр по G#, причине…'}" value="${escapeHtml(this.search)}" />
         </div>
         <div class="data-table-wrap events-list-wrap">
           <table class="data-table tabular">
             <thead>
               <tr>
-                <th>Время</th>
-                <th>Событие</th>
-                <th>Детали</th>
-                <th>Место</th>
+                <th>${en ? 'Time' : 'Время'}</th>
+                <th>${en ? 'Event' : 'Событие'}</th>
+                <th>${en ? 'Details' : 'Детали'}</th>
+                <th>${en ? 'Source' : 'Место'}</th>
               </tr>
             </thead>
             <tbody>
               ${events.length === 0
-                ? `<tr><td colspan="4" class="pool-empty" style="text-align:center;padding:16px;">Нет событий по фильтру.</td></tr>`
+                ? `<tr><td colspan="4" class="pool-empty" style="text-align:center;padding:16px;">${en ? 'No matching events.' : 'Нет событий по фильтру.'}</td></tr>`
                 : events.slice(0, 300).map((ev) => `
                   <tr data-ev-seek="${ev.timeNs}" data-ev-line="${ev.file === 'main.go' ? (ev.line || 0) : 0}">
                     <td class="mono" style="white-space:nowrap;">${formatMs(ev.timeNs)}</td>
