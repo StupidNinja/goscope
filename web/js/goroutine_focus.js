@@ -141,8 +141,10 @@ export class GoroutineFocusDrawer {
     const wokeBy = (this.trace.edges || []).filter((e) => e.kind === 'unblock' && e.toG === g.id).slice(-5).reverse();
     const wokeOthers = (this.trace.edges || []).filter((e) => e.kind === 'unblock' && e.fromG === g.id).slice(-5).reverse();
 
-    // Filtered logs
+    // Filtered logs & user trace annotations
     const logs = (this.trace.logs || []).filter((l) => l.goId === g.id);
+    const gRegions = (this.trace.userRegions || []).filter((r) => r.goId === g.id);
+    const gUserLogs = (this.trace.userLogs || []).filter((l) => l.goId === g.id);
 
     this.el.innerHTML = `
       <div class="gf-head">
@@ -234,6 +236,28 @@ export class GoroutineFocusDrawer {
             </div>
           ` : ''}
         </section>
+
+        ${(gRegions.length > 0 || gUserLogs.length > 0) ? `
+          <section class="gf-section">
+            <div class="gf-section-title">${en ? 'Trace Regions & Logs' : 'Регионы и логи runtime/trace'}</div>
+            ${gRegions.length > 0 ? `
+              <div class="gf-edges">
+                ${gRegions.slice(0, 20).map((r) => `<button type="button" class="gf-edge-btn" data-gf-seek="${r.startNs}" data-gf-line="${r.file === 'main.go' ? (r.line || 0) : 0}">
+                  <span class="mono" style="color:var(--accent-ink);">${'· '.repeat(Math.min(r.depth || 0, 3))}${escapeHtml(r.name)}</span>
+                  <span class="mono tabular">${formatMs(r.endNs - r.startNs)}</span>
+                </button>`).join('')}
+              </div>
+            ` : ''}
+            ${gUserLogs.length > 0 ? `
+              <div class="gf-logs">
+                ${gUserLogs.slice(0, 20).map((l) => `<button type="button" class="gf-log-row" data-gf-seek="${l.timeNs}" data-gf-line="${l.file === 'main.go' ? (l.line || 0) : 0}">
+                  <span class="mono tabular" style="opacity:0.7;flex-shrink:0;">${formatMs(l.timeNs)}</span>
+                  <span class="mono">[${escapeHtml(l.category)}] ${escapeHtml(l.message)}</span>
+                </button>`).join('')}
+              </div>
+            ` : ''}
+          </section>
+        ` : ''}
 
         <section class="gf-section">
           <div class="gf-section-title">${en ? `Goroutine Output (${logs.length})` : `Логи горутины (${logs.length})`}</div>

@@ -41,6 +41,7 @@ export class InspectorView {
       if (this.eventFilter !== 'all') {
         if (this.eventFilter === 'gc' && !['stw', 'gc_start', 'gc_end', 'assist'].includes(ev.kind)) return false;
         if (this.eventFilter === 'sched' && !['spawn', 'wait', 'unblock', 'exit'].includes(ev.kind)) return false;
+        if (this.eventFilter === 'trace' && !['task', 'region', 'user_log'].includes(ev.kind)) return false;
         if (this.eventFilter === 'io' && !['stdout', 'stderr'].includes(ev.kind)) return false;
       }
       if (this.search) {
@@ -50,6 +51,11 @@ export class InspectorView {
       }
       return true;
     });
+
+    const userTasks = this.trace.userTasks || [];
+    const userRegions = this.trace.userRegions || [];
+    const userLogs = this.trace.userLogs || [];
+    const hasAnnotations = userTasks.length > 0 || userRegions.length > 0 || userLogs.length > 0;
 
     this.root.innerHTML = `
       ${leakedCount > 0 ? `
@@ -112,6 +118,57 @@ export class InspectorView {
         </div>
       </div>
 
+      ${hasAnnotations ? `
+        <div class="panel-surface">
+          <div class="panel-title-row">
+            <h2 class="panel-title">${en ? `Tasks & Regions (runtime/trace)` : `Задачи и регионы (runtime/trace)`}</h2>
+            <span class="panel-subtitle">${userTasks.length} tasks · ${userRegions.length} regions · ${userLogs.length} logs</span>
+          </div>
+          <div class="data-table-wrap">
+            <table class="data-table tabular">
+              <thead>
+                <tr>
+                  <th>${en ? 'Kind' : 'Тип'}</th>
+                  <th>${en ? 'Name / Category' : 'Имя / Категория'}</th>
+                  <th>G</th>
+                  <th>${en ? 'Duration / Time' : 'Длительность / Время'}</th>
+                  <th>${en ? 'Source' : 'Место'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${userTasks.map((tk) => `
+                  <tr data-ev-seek="${tk.startNs}" data-ev-line="${tk.file === 'main.go' ? (tk.line || 0) : 0}">
+                    <td><span class="esc-tag inline">TASK #${tk.id}</span></td>
+                    <td class="mono" style="font-weight:600;">${escapeHtml(tk.name)}</td>
+                    <td class="mono">G${tk.goId}</td>
+                    <td class="mono">${formatMs(tk.endNs - tk.startNs)}</td>
+                    <td class="mono" style="color:var(--ink-muted);">${tk.file && tk.line ? `${escapeHtml(tk.file)}:${tk.line}` : '—'}</td>
+                  </tr>
+                `).join('')}
+                ${userRegions.slice(0, 80).map((reg) => `
+                  <tr data-ev-seek="${reg.startNs}" data-ev-line="${reg.file === 'main.go' ? (reg.line || 0) : 0}">
+                    <td><span class="esc-tag stack">REGION</span></td>
+                    <td class="mono" style="padding-left:${8 + Math.min(reg.depth || 0, 4) * 12}px;">${escapeHtml(reg.name)}${reg.taskId ? ` <span style="color:var(--ink-muted);">#${reg.taskId}</span>` : ''}</td>
+                    <td class="mono">G${reg.goId}</td>
+                    <td class="mono">${formatMs(reg.endNs - reg.startNs)}</td>
+                    <td class="mono" style="color:var(--ink-muted);">${reg.file && reg.line ? `${escapeHtml(reg.file)}:${reg.line}` : '—'}</td>
+                  </tr>
+                `).join('')}
+                ${userLogs.slice(0, 60).map((ul) => `
+                  <tr data-ev-seek="${ul.timeNs}" data-ev-line="${ul.file === 'main.go' ? (ul.line || 0) : 0}">
+                    <td><span class="esc-tag heap">LOG</span></td>
+                    <td><b class="mono">[${escapeHtml(ul.category)}]</b> ${escapeHtml(ul.message)}</td>
+                    <td class="mono">G${ul.goId}</td>
+                    <td class="mono">${formatMs(ul.timeNs)}</td>
+                    <td class="mono" style="color:var(--ink-muted);">${ul.file && ul.line ? `${escapeHtml(ul.file)}:${ul.line}` : '—'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+
       <div class="panel-surface">
         <div class="panel-title-row">
           <h2 class="panel-title">${en ? `Runtime Event Log (${events.length})` : `Журнал событий рантайма (${events.length})`}</h2>
@@ -122,6 +179,7 @@ export class InspectorView {
             <button type="button" class="seg-btn ${this.eventFilter === 'all' ? 'active' : ''}" data-filter="all">${en ? 'All' : 'Все'}</button>
             <button type="button" class="seg-btn ${this.eventFilter === 'sched' ? 'active' : ''}" data-filter="sched">${en ? 'Goroutines' : 'Горутины'}</button>
             <button type="button" class="seg-btn ${this.eventFilter === 'gc' ? 'active' : ''}" data-filter="gc">GC</button>
+            <button type="button" class="seg-btn ${this.eventFilter === 'trace' ? 'active' : ''}" data-filter="trace">Trace</button>
             <button type="button" class="seg-btn ${this.eventFilter === 'io' ? 'active' : ''}" data-filter="io">${en ? 'Output' : 'Вывод'}</button>
           </div>
           <input type="search" class="search-input" id="ins-search-input" placeholder="${en ? 'Filter by G#, reason…' : 'Фильтр по G#, причине…'}" value="${escapeHtml(this.search)}" />

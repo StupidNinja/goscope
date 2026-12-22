@@ -72,9 +72,47 @@ type TraceData struct {
 	GCPhases   []GCPhase       `json:"gcPhases"`
 	GCCycles   []GCCycle       `json:"gcCycles"`
 	Edges      []CausalEdge    `json:"edges"`
-	MemSamples []MemSample     `json:"memSamples"`
-	Logs       []LogEntry      `json:"logs"`
-	Events     []TimelineEvent `json:"events"`
+	MemSamples  []MemSample     `json:"memSamples"`
+	Logs        []LogEntry      `json:"logs"`
+	Events      []TimelineEvent `json:"events"`
+	UserTasks   []UserTask      `json:"userTasks,omitempty"`
+	UserRegions []UserRegion    `json:"userRegions,omitempty"`
+	UserLogs    []UserLog       `json:"userLogs,omitempty"`
+}
+
+// UserTask represents a user-defined runtime/trace.NewTask span.
+type UserTask struct {
+	ID       uint64 `json:"id"`
+	ParentID uint64 `json:"parentId,omitempty"`
+	Name     string `json:"name"`
+	GoID     int64  `json:"goId"`
+	StartNs  int64  `json:"startNs"`
+	EndNs    int64  `json:"endNs"`
+	File     string `json:"file,omitempty"`
+	Line     int    `json:"line,omitempty"`
+}
+
+// UserRegion represents a user-defined runtime/trace.WithRegion span scoped to a goroutine.
+type UserRegion struct {
+	TaskID  uint64 `json:"taskId,omitempty"`
+	Name    string `json:"name"`
+	GoID    int64  `json:"goId"`
+	Depth   int    `json:"depth"`
+	StartNs int64  `json:"startNs"`
+	EndNs   int64  `json:"endNs"`
+	File    string `json:"file,omitempty"`
+	Line    int    `json:"line,omitempty"`
+}
+
+// UserLog represents a user-defined runtime/trace.Log event (excluding internal harness logs).
+type UserLog struct {
+	TaskID   uint64 `json:"taskId,omitempty"`
+	Category string `json:"category"`
+	Message  string `json:"message"`
+	GoID     int64  `json:"goId"`
+	TimeNs   int64  `json:"timeNs"`
+	File     string `json:"file,omitempty"`
+	Line     int    `json:"line,omitempty"`
 }
 
 // GoroutineInfo holds lifecycle metadata, aggregate timings, and state spans for one goroutine.

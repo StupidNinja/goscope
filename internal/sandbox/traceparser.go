@@ -842,6 +842,11 @@ func buildTraceData(events []parsedEvent, stats *harnessStatsFile) *TraceData {
 	openMark := (*rawGCPhase)(nil)
 	openSweep := make(map[int64]*rawGCPhase)
 	openAssist := make(map[int64]*rawGCPhase)
+	openTasks := make(map[uint64]*UserTask)
+	var rawTasks []UserTask
+	openRegions := make(map[int64][]*UserRegion)
+	var rawRegions []UserRegion
+	var rawUserLogs []UserLog
 	var gcPhases []rawGCPhase
 	var rawEdges []rawEdge
 	var rawMetrics []rawMetric
@@ -872,6 +877,117 @@ func buildTraceData(events []parsedEvent, stats *harnessStatsFile) *TraceData {
 					Title:  fmt.Sprintf("%s: %s", stream, truncateStr(msg, 64)),
 					Detail: msg,
 				})
+			} else if !strings.HasPrefix(cat, "__sandbox_") && cat != "" {
+				taskID, _ := parseUint64Value(ev.KV["Task"])
+				best := pickBestFrame(ev.Stack)
+				rawUserLogs = append(rawUserLogs, UserLog{
+					TaskID:   taskID,
+					Category: cat,
+					Message:  msg,
+					GoID:     ev.G,
+					TimeNs:   ev.Time,
+					File:     best.File,
+					Line:     best.Line,
+				})
+				rawEvents = append(rawEvents, rawEvent{
+					Time:   ev.Time,
+					Kind:   "user_log",
+					GoID:   ev.G,
+					Proc:   ev.P,
+					Title:  fmt.Sprintf("trace.Log [%s]", cat),
+					Detail: msg,
+					File:   best.File,
+					Line:   best.Line,
+				})
+			}
+
+		case "TaskBegin":
+			id, _ := parseUint64Value(ev.KV["ID"])
+			parent, _ := parseUint64Value(ev.KV["Parent"])
+			if parent == ^uint64(0) {
+				parent = 0
+			}
+			taskType := ev.KV["Type"]
+			best := pickBestFrame(ev.Stack)
+			openTasks[id] = &UserTask{
+				ID:       id,
+				ParentID: parent,
+				Name:     taskType,
+				GoID:     ev.G,
+				StartNs:  ev.Time,
+				EndNs:    ev.Time,
+				File:     best.File,
+				Line:     best.Line,
+			}
+			rawEvents = append(rawEvents, rawEvent{
+				Time:   ev.Time,
+				Kind:   "task",
+				GoID:   ev.G,
+				Proc:   ev.P,
+				Title:  fmt.Sprintf("Task #%d: %s", id, taskType),
+				Detail: fmt.Sprintf("G%d", ev.G),
+				File:   best.File,
+				Line:   best.Line,
+			})
+
+		case "TaskEnd":
+			id, _ := parseUint64Value(ev.KV["ID"])
+			if tk, ok := openTasks[id]; ok {
+				tk.EndNs = ev.Time
+				rawTasks = append(rawTasks, *tk)
+				delete(openTasks, id)
+			} else if id > 0 {
+				rawTasks = append(rawTasks, UserTask{
+					ID:      id,
+					Name:    ev.KV["Type"],
+					GoID:    ev.G,
+					StartNs: syncStart,
+					EndNs:   ev.Time,
+				})
+			}
+
+		case "RegionBegin":
+			taskID, _ := parseUint64Value(ev.KV["Task"])
+			regType := ev.KV["Type"]
+			best := pickBestFrame(ev.Stack)
+			stack := openRegions[ev.G]
+			reg := &UserRegion{
+				TaskID:  taskID,
+				Name:    regType,
+				GoID:    ev.G,
+				Depth:   len(stack),
+				StartNs: ev.Time,
+				EndNs:   ev.Time,
+				File:    best.File,
+				Line:    best.Line,
+			}
+			openRegions[ev.G] = append(stack, reg)
+			rawEvents = append(rawEvents, rawEvent{
+				Time:   ev.Time,
+				Kind:   "region",
+				GoID:   ev.G,
+				Proc:   ev.P,
+				Title:  fmt.Sprintf("Region: %s", regType),
+				Detail: fmt.Sprintf("G%d", ev.G),
+				File:   best.File,
+				Line:   best.Line,
+			})
+
+		case "RegionEnd":
+			regType := ev.KV["Type"]
+			stack := openRegions[ev.G]
+			if len(stack) > 0 {
+				matchIdx := len(stack) - 1
+				for i := len(stack) - 1; i >= 0; i-- {
+					if stack[i].Name == regType || regType == "" {
+						matchIdx = i
+						break
+					}
+				}
+				reg := stack[matchIdx]
+				reg.EndNs = ev.Time
+				rawRegions = append(rawRegions, *reg)
+				openRegions[ev.G] = append(stack[:matchIdx], stack[matchIdx+1:]...)
 			}
 
 		case "Metric":
@@ -1276,6 +1392,20 @@ func buildTraceData(events []parsedEvent, stats *harnessStatsFile) *TraceData {
 			gcPhases = append(gcPhases, *as)
 		}
 	}
+	for _, tk := range openTasks {
+		if lastTs >= tk.StartNs {
+			tk.EndNs = lastTs
+			rawTasks = append(rawTasks, *tk)
+		}
+	}
+	for _, stack := range openRegions {
+		for _, reg := range stack {
+			if lastTs >= reg.StartNs {
+				reg.EndNs = lastTs
+				rawRegions = append(rawRegions, *reg)
+			}
+		}
+	}
 
 	origin := syncStart
 	durationNs := syncEnd - syncStart
@@ -1588,18 +1718,69 @@ func buildTraceData(events []parsedEvent, stats *harnessStatsFile) *TraceData {
 		outEvents = outEvents[:1500]
 	}
 
+	// Build normalized user runtime/trace Tasks, Regions, and Logs.
+	outTasks := make([]UserTask, 0, len(rawTasks))
+	for _, tk := range rawTasks {
+		cs, ce, ok := clampInterval(tk.StartNs, tk.EndNs)
+		if !ok {
+			continue
+		}
+		tk.StartNs = cs
+		tk.EndNs = ce
+		outTasks = append(outTasks, tk)
+	}
+	sort.Slice(outTasks, func(i, j int) bool {
+		if outTasks[i].StartNs != outTasks[j].StartNs {
+			return outTasks[i].StartNs < outTasks[j].StartNs
+		}
+		return outTasks[i].ID < outTasks[j].ID
+	})
+
+	outRegions := make([]UserRegion, 0, len(rawRegions))
+	for _, reg := range rawRegions {
+		cs, ce, ok := clampInterval(reg.StartNs, reg.EndNs)
+		if !ok {
+			continue
+		}
+		reg.StartNs = cs
+		reg.EndNs = ce
+		outRegions = append(outRegions, reg)
+	}
+	sort.Slice(outRegions, func(i, j int) bool {
+		if outRegions[i].StartNs != outRegions[j].StartNs {
+			return outRegions[i].StartNs < outRegions[j].StartNs
+		}
+		return outRegions[i].Depth < outRegions[j].Depth
+	})
+
+	outUserLogs := make([]UserLog, 0, len(rawUserLogs))
+	for _, ul := range rawUserLogs {
+		t := ul.TimeNs - origin
+		if t < 0 || t > durationNs {
+			continue
+		}
+		ul.TimeNs = t
+		outUserLogs = append(outUserLogs, ul)
+	}
+	sort.Slice(outUserLogs, func(i, j int) bool {
+		return outUserLogs[i].TimeNs < outUserLogs[j].TimeNs
+	})
+
 	return &TraceData{
-		DurationNs: durationNs,
-		NumProcs:   maxProcs,
-		MainGoID:   mainGoID,
-		Goroutines: goroutines,
-		ProcSpans:  outProcSpans,
-		GCPhases:   outGCPhases,
-		GCCycles:   gcCycles,
-		Edges:      outEdges,
-		MemSamples: memSamples,
-		Logs:       outLogs,
-		Events:     outEvents,
+		DurationNs:  durationNs,
+		NumProcs:    maxProcs,
+		MainGoID:    mainGoID,
+		Goroutines:  goroutines,
+		ProcSpans:   outProcSpans,
+		GCPhases:    outGCPhases,
+		GCCycles:    gcCycles,
+		Edges:       outEdges,
+		MemSamples:  memSamples,
+		Logs:        outLogs,
+		Events:      outEvents,
+		UserTasks:   outTasks,
+		UserRegions: outRegions,
+		UserLogs:    outUserLogs,
 	}
 }
 

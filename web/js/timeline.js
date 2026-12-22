@@ -132,6 +132,9 @@ export class TimelineView {
     const en = isEn();
 
     rows.push({ kind: 'gc', label: en ? 'GC Phases' : 'GC Фазы', sub: 'STW / Mark / Sweep' });
+    if ((this.trace.userTasks || []).length > 0) {
+      rows.push({ kind: 'tasks', label: en ? 'Trace Tasks' : 'Задачи (Tasks)', sub: 'runtime/trace' });
+    }
 
     const numProcs = Math.max(1, this.trace.numProcs || 1);
     for (let p = 0; p < numProcs; p++) {
@@ -290,6 +293,36 @@ export class TimelineView {
             tNs: ph.startNs,
           });
         }
+      } else if (row.kind === 'tasks') {
+        const tasks = this.trace.userTasks || [];
+        const lanePalette = ['#0284C7', '#007A6E', '#D97706', '#0F766E'];
+        tasks.forEach((tk, tidx) => {
+          const x1 = this._nsToX(tk.startNs);
+          const x2 = Math.max(x1 + 4, this._nsToX(tk.endNs));
+          const col = lanePalette[tidx % lanePalette.length];
+          ctx.fillStyle = col;
+          ctx.globalAlpha = 0.22;
+          ctx.fillRect(x1, y + 3, x2 - x1, this.rowH - 6);
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(x1 + 0.5, y + 3.5, Math.max(3, x2 - x1 - 1), this.rowH - 7);
+          if (x2 - x1 > 34) {
+            ctx.fillStyle = colors.ink;
+            ctx.font = '600 10px "JetBrains Mono", monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText(truncateText(`#${tk.id} ${tk.name}`, Math.max(4, Math.floor((x2 - x1 - 8) / 6))), x1 + 4, y + this.rowH / 2 + 0.5);
+          }
+          this.hitRects.push({
+            x: x1, y, w: Math.max(5, x2 - x1), h: this.rowH,
+            title: `Task #${tk.id} · ${tk.name}`,
+            detail: `${formatMs(tk.startNs)} → ${formatMs(tk.endNs)} (${formatMs(tk.endNs - tk.startNs)}) · G${tk.goId}` +
+              (tk.file && tk.line ? `<br/>${tk.file}:${tk.line}` : ''),
+            line: tk.file === 'main.go' ? (tk.line || 0) : 0,
+            tNs: tk.startNs,
+            goId: tk.goId,
+          });
+        });
       } else if (row.kind === 'proc') {
         for (const ps of this.trace.procSpans || []) {
           if (ps.proc !== row.proc) continue;
@@ -328,6 +361,51 @@ export class TimelineView {
               (sp.file ? `<br/>${sp.file}:${sp.line}` : ''),
             line: sp.file === 'main.go' ? sp.line : 0,
             tNs: sp.startNs,
+            goId: row.g.id,
+          });
+        }
+        // Overlay runtime/trace UserRegion ribbons & UserLog diamond pins on goroutine lane.
+        for (const reg of this.trace.userRegions || []) {
+          if (reg.goId !== row.g.id) continue;
+          const x1 = this._nsToX(reg.startNs);
+          const x2 = Math.max(x1 + 3, this._nsToX(reg.endNs));
+          const depthOff = Math.min(reg.depth || 0, 2) * 3;
+          const ry = y + 1 + depthOff;
+          const rh = Math.max(5, 6 - (reg.depth || 0));
+          ctx.fillStyle = reg.depth > 0 ? '#D97706' : '#0284C7';
+          ctx.fillRect(x1, ry, x2 - x1, rh);
+          ctx.strokeStyle = colors.bg;
+          ctx.lineWidth = 0.75;
+          ctx.strokeRect(x1, ry, x2 - x1, rh);
+          this.hitRects.push({
+            x: x1, y: ry - 1, w: Math.max(4, x2 - x1), h: rh + 4,
+            title: `Region: ${reg.name}`,
+            detail: `${formatMs(reg.startNs)} → ${formatMs(reg.endNs)} (${formatMs(reg.endNs - reg.startNs)})` +
+              (reg.taskId ? `<br/>Task #${reg.taskId}` : '') +
+              (reg.file && reg.line ? `<br/>${reg.file}:${reg.line}` : ''),
+            line: reg.file === 'main.go' ? (reg.line || 0) : 0,
+            tNs: reg.startNs,
+            goId: row.g.id,
+          });
+        }
+        for (const ul of this.trace.userLogs || []) {
+          if (ul.goId !== row.g.id) continue;
+          const lx = this._nsToX(ul.timeNs);
+          const ly = y + this.rowH - 4;
+          ctx.fillStyle = '#B45309';
+          ctx.beginPath();
+          ctx.moveTo(lx, ly - 4);
+          ctx.lineTo(lx + 4, ly);
+          ctx.lineTo(lx, ly + 4);
+          ctx.lineTo(lx - 4, ly);
+          ctx.closePath();
+          ctx.fill();
+          this.hitRects.push({
+            x: lx - 5, y: ly - 5, w: 10, h: 10,
+            title: `trace.Log [${ul.category}]`,
+            detail: `${escapeHtml(ul.message)}<br/>${formatMs(ul.timeNs)}`,
+            line: ul.file === 'main.go' ? (ul.line || 0) : 0,
+            tNs: ul.timeNs,
             goId: row.g.id,
           });
         }

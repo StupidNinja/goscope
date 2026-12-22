@@ -447,5 +447,62 @@ func main() {
 }
 `,
 		},
+		{
+			ID:          "trace-regions",
+			Title:       "Задачи и регионы (runtime/trace)",
+			Category:    "Трассировка",
+			Description: "Параллельная обработка заказов с аннотациями trace.NewTask, trace.WithRegion и trace.Logf — все задачи и регионы рисуются прямо на таймлайне Gantt и в инспекторе.",
+			GoMaxProcs:  2,
+			GoGC:        100,
+			Code: `package main
+
+import (
+	"context"
+	"fmt"
+	"runtime/trace"
+	"sync"
+	"time"
+)
+
+func processOrder(parentCtx context.Context, id int, wg *sync.WaitGroup) {
+	defer wg.Done()
+	ctx, task := trace.NewTask(parentCtx, fmt.Sprintf("Order#%d", id))
+	defer task.End()
+
+	trace.WithRegion(ctx, "validate", func() {
+		time.Sleep(time.Duration(4+id*2) * time.Millisecond)
+		trace.Logf(ctx, "order", "order #%d validated", id)
+	})
+
+	trace.WithRegion(ctx, "compute-quote", func() {
+		sum := 0
+		for i := 0; i < 120_000; i++ {
+			sum += (i * id) % 31
+		}
+		trace.WithRegion(ctx, "apply-discount", func() {
+			time.Sleep(3 * time.Millisecond)
+		})
+		trace.Logf(ctx, "pricing", "order #%d quote=%d", id, sum%5000)
+	})
+
+	trace.WithRegion(ctx, "persist", func() {
+		time.Sleep(5 * time.Millisecond)
+		fmt.Printf("Заказ #%d сохранён\n", id)
+	})
+}
+
+func main() {
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for id := 1; id <= 3; id++ {
+		wg.Add(1)
+		go processOrder(ctx, id, &wg)
+		time.Sleep(3 * time.Millisecond)
+	}
+	wg.Wait()
+	fmt.Println("Все задачи runtime/trace завершены!")
+}
+`,
+		},
 	}
 }

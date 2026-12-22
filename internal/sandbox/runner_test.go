@@ -93,8 +93,8 @@ func TestCompileErrorLineNumberAndSanitization(t *testing.T) {
 func TestAllPresetsRunAndVisualize(t *testing.T) {
 	r := NewRunner(2)
 	presets := Presets()
-	if len(presets) != 8 {
-		t.Fatalf("expected 8 presets, got %d", len(presets))
+	if len(presets) != 9 {
+		t.Fatalf("expected 9 presets, got %d", len(presets))
 	}
 
 	for _, p := range presets {
@@ -206,6 +206,18 @@ func TestAllPresetsRunAndVisualize(t *testing.T) {
 					t.Fatalf("data-race expected conflict line numbers in main.go, got: %+v", resp.RaceFindings[0])
 				}
 				t.Logf("  detected race: %s lines=%v", resp.RaceFindings[0].Summary, resp.RaceFindings[0].Lines)
+			case "trace-regions":
+				if len(resp.Trace.UserTasks) < 3 {
+					t.Fatalf("trace-regions expected >= 3 UserTasks, got %d", len(resp.Trace.UserTasks))
+				}
+				if len(resp.Trace.UserRegions) < 6 {
+					t.Fatalf("trace-regions expected >= 6 UserRegions, got %d", len(resp.Trace.UserRegions))
+				}
+				if len(resp.Trace.UserLogs) < 3 {
+					t.Fatalf("trace-regions expected >= 3 UserLogs, got %d", len(resp.Trace.UserLogs))
+				}
+				t.Logf("  trace-regions: tasks=%d regions=%d userLogs=%d",
+					len(resp.Trace.UserTasks), len(resp.Trace.UserRegions), len(resp.Trace.UserLogs))
 			}
 		})
 	}

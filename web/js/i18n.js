@@ -143,6 +143,10 @@ const PRESET_EN = {
     title: 'Data Race Detector (-race)',
     desc: '4 goroutines increment a shared counter without synchronization. -race catches and highlights conflicting accesses.',
   },
+  'trace-regions': {
+    title: 'Tasks & Regions (runtime/trace)',
+    desc: 'Concurrent order pipeline annotated with trace.NewTask, trace.WithRegion, and trace.Logf — rendered directly on the Gantt timeline and inspector.',
+  },
 };
 
 export function getLang() {
