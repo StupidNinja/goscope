@@ -188,9 +188,13 @@
             <button type="button" class="tab-btn" role="tab" id="view-tab-inspector" data-view="inspector" aria-selected="false">
               Горутины и события <span class="badge-count" id="leak-count-badge" hidden>0</span>
             </button>
+            <button type="button" class="tab-btn" role="tab" id="view-tab-compare" data-view="compare" aria-selected="false">
+              Сравнение A/B <span class="badge-count teal" id="compare-pinned-badge" hidden>A</span>
+            </button>
           </nav>
 
           <div class="run-stats-strip" id="run-stats-strip">
+            <button type="button" class="btn btn-sm" id="pin-run-btn" title="Закрепить текущий прогон как Эталон A для сравнения">📌 Эталон A</button>
             <span>G: <b id="stat-g-count">0</b></span>
             <span>GC: <b id="stat-gc-count">0</b></span>
             <span>Δ: <b id="stat-dur">0 мс</b></span>
@@ -252,6 +256,13 @@
           <div class="view-panel" id="view-inspector" role="tabpanel" aria-labelledby="view-tab-inspector">
             <div id="inspector-root">
               <div class="empty-state">Запустите программу, чтобы увидеть статистику горутин и журнал событий.</div>
+            </div>
+          </div>
+
+          <!-- 5. A/B Run Comparison -->
+          <div class="view-panel" id="view-compare" role="tabpanel" aria-labelledby="view-tab-compare">
+            <div id="compare-view-root">
+              <div class="empty-state">Закрепите текущий прогон как Эталон A, чтобы сравнить метрики двух запусков.</div>
             </div>
           </div>
         </div>

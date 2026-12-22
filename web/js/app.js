@@ -3,6 +3,7 @@ import { renderGMPStage, getActiveLinesAt, formatMs } from './gmp_stage.js';
 import { TimelineView } from './timeline.js';
 import { renderGCView, drawHeapChart } from './gc_view.js';
 import { InspectorView } from './inspector.js';
+import { renderCompareView } from './compare_view.js';
 
 const state = {
   presets: [],
@@ -12,6 +13,7 @@ const state = {
   race: false,
   running: false,
   lastResponse: null,
+  baselineSnap: null,
   activeView: 'gmp',
   activeDrawerTab: 'output',
 
@@ -44,6 +46,7 @@ const els = {
   raceBadge: document.getElementById('race-count-badge'),
   errorsBadge: document.getElementById('errors-count-badge'),
   leakBadge: document.getElementById('leak-count-badge'),
+  comparePinnedBadge: document.getElementById('compare-pinned-badge'),
 
   pbReset: document.getElementById('pb-reset-btn'),
   pbPrev: document.getElementById('pb-prev-btn'),
@@ -56,6 +59,7 @@ const els = {
   caption: document.getElementById('playback-caption'),
   captionPill: document.getElementById('caption-status-pill'),
 
+  pinRunBtn: document.getElementById('pin-run-btn'),
   statG: document.getElementById('stat-g-count'),
   statGC: document.getElementById('stat-gc-count'),
   statDur: document.getElementById('stat-dur'),
@@ -63,6 +67,7 @@ const els = {
   gmpRoot: document.getElementById('gmp-stage-root'),
   gcRoot: document.getElementById('gc-view-root'),
   inspectorRoot: document.getElementById('inspector-root'),
+  compareRoot: document.getElementById('compare-view-root'),
 
   tlZoomOut: document.getElementById('tl-zoom-out'),
   tlZoomIn: document.getElementById('tl-zoom-in'),
@@ -190,6 +195,38 @@ function switchDrawerTab(tab) {
   document.getElementById('drawer-body-errors').hidden = tab !== 'errors';
 }
 
+function refreshCompareView() {
+  if (!els.compareRoot) return;
+  const curSnap = state.lastResponse?.trace ? { resp: state.lastResponse, label: 'B' } : null;
+  renderCompareView(els.compareRoot, state.baselineSnap, curSnap, {
+    onPin: () => pinBaselineRun(),
+    onClear: () => clearBaselineRun(),
+  });
+}
+
+function pinBaselineRun() {
+  if (!state.lastResponse?.trace) {
+    showToast('Сначала выполните запуск кода');
+    return;
+  }
+  const now = new Date();
+  const ts = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  state.baselineSnap = {
+    resp: structuredClone(state.lastResponse),
+    label: ts,
+  };
+  if (els.comparePinnedBadge) els.comparePinnedBadge.hidden = false;
+  refreshCompareView();
+  showToast('Текущий прогон закреплён как Эталон A');
+}
+
+function clearBaselineRun() {
+  state.baselineSnap = null;
+  if (els.comparePinnedBadge) els.comparePinnedBadge.hidden = true;
+  refreshCompareView();
+  showToast('Эталон A сброшен');
+}
+
 function switchView(view) {
   state.activeView = view;
   document.querySelectorAll('[data-view]').forEach((btn) => {
@@ -207,6 +244,8 @@ function switchView(view) {
     requestAnimationFrame(() => timelineView.setTime(state.tNs));
   } else if (view === 'gc' && state.lastResponse?.trace) {
     requestAnimationFrame(() => drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln)));
+  } else if (view === 'compare') {
+    requestAnimationFrame(() => refreshCompareView());
   } else if (view === 'gmp') {
     renderAtCurrentTime();
   }
@@ -528,6 +567,7 @@ async function runCode() {
       timelineView.setTime(state.tNs);
       inspectorView.setData(trace);
       renderGCView(els.gcRoot, trace, resp.memSummary, state.goGC, state.tNs, (ns, ln) => seekTo(ns, ln));
+      refreshCompareView();
       renderAtCurrentTime();
     } else {
       state.durationNs = 0;
@@ -614,6 +654,7 @@ function initSplitters() {
       if (state.activeView === 'gc' && state.lastResponse?.trace) {
         drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
       }
+      if (state.activeView === 'compare') refreshCompareView();
     }
     if (draggingH) {
       const rect = els.paneLeft.getBoundingClientRect();
@@ -638,6 +679,7 @@ function initSplitters() {
     if (state.activeView === 'gc' && state.lastResponse?.trace) {
       drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
     }
+    if (state.activeView === 'compare') refreshCompareView();
   });
 }
 
@@ -664,6 +706,13 @@ function bindControls() {
     els.raceBtn.addEventListener('click', () => {
       state.race = !state.race;
       syncRaceToggle();
+    });
+  }
+
+  if (els.pinRunBtn) {
+    els.pinRunBtn.addEventListener('click', () => {
+      pinBaselineRun();
+      switchView('compare');
     });
   }
 
