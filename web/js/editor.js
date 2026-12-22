@@ -213,6 +213,10 @@ export class GoEditor {
     for (const err of errs) {
       parts.push(`<div class="tooltip-title">Ошибка (стр. ${line})</div><div>${escapeHtml(err.message)}</div>`);
     }
+    const races = this.racesByLine?.get(line) || [];
+    for (const r of races) {
+      parts.push(`<div class="tooltip-title" style="color:#FCA5A5">DATA RACE (стр. ${line})</div><div>${escapeHtml(r.summary)}</div>`);
+    }
     const notes = this.escapeNotesByLine.get(line) || [];
     if (notes.length > 0) {
       parts.push(`<div class="tooltip-title">Анализ компилятора (стр. ${line})</div>`);
@@ -237,7 +241,7 @@ export class GoEditor {
     return this.textarea.value;
   }
 
-  setDiagnostics(escapeNotes = [], compileErrors = []) {
+  setDiagnostics(escapeNotes = [], compileErrors = [], raceFindings = []) {
     this.escapeNotesByLine.clear();
     for (const n of escapeNotes) {
       if (!this.escapeNotesByLine.has(n.line)) this.escapeNotesByLine.set(n.line, []);
@@ -247,6 +251,14 @@ export class GoEditor {
     for (const e of compileErrors) {
       if (!this.errorsByLine.has(e.line)) this.errorsByLine.set(e.line, []);
       this.errorsByLine.get(e.line).push(e);
+    }
+    if (!this.racesByLine) this.racesByLine = new Map();
+    this.racesByLine.clear();
+    for (const rf of raceFindings) {
+      for (const ln of rf.lines || []) {
+        if (!this.racesByLine.has(ln)) this.racesByLine.set(ln, []);
+        this.racesByLine.get(ln).push(rf);
+      }
     }
     this.renderGutterAndHighlights();
   }
@@ -296,19 +308,24 @@ export class GoEditor {
     const lineCount = Math.max(1, this.textarea.value.split('\n').length);
     const gutterParts = [];
     const hlParts = [];
+    const racesMap = this.racesByLine || new Map();
 
     for (let ln = 1; ln <= lineCount; ln++) {
       const isErr = this.errorsByLine.has(ln);
+      const isRace = racesMap.has(ln);
       const isActive = this.activeLines.has(ln);
       const notes = this.escapeNotesByLine.get(ln) || [];
 
       let cls = 'gutter-row';
       if (isErr) cls += ' is-error-line';
+      else if (isRace) cls += ' is-race-line';
       else if (isActive) cls += ' is-active-line';
 
       let badges = '';
       if (isErr) {
         badges += `<span class="esc-dot error" data-line-info="${ln}"></span>`;
+      } else if (isRace) {
+        badges += `<span class="esc-dot race" data-line-info="${ln}"></span>`;
       } else {
         const hasHeap = notes.some((n) => n.kind === 'heap');
         const hasStack = notes.some((n) => n.kind === 'stack');
@@ -324,6 +341,8 @@ export class GoEditor {
 
       if (isErr) {
         hlParts.push(`<div class="hl-line error" style="top:${12 + (ln - 1) * 21}px"></div>`);
+      } else if (isRace) {
+        hlParts.push(`<div class="hl-line race" style="top:${12 + (ln - 1) * 21}px"></div>`);
       } else if (isActive) {
         hlParts.push(`<div class="hl-line active" style="top:${12 + (ln - 1) * 21}px"></div>`);
       }

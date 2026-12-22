@@ -411,5 +411,41 @@ func main() {
 }
 `,
 		},
+		{
+			ID:          "data-race",
+			Title:       "Гонка данных (Data Race, -race)",
+			Category:    "Отладка",
+			Description: "Несколько горутин обновляют общий счётчик без мьютекса или atomic. Флаг -race включает Go Race Detector и подсвечивает конфликтующие строки.",
+			GoMaxProcs:  2,
+			GoGC:        100,
+			Race:        true,
+			Code: `package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+// Совет: защитите counter через sync.Mutex или sync/atomic.Int64,
+// чтобы устранить гонку данных и получить ровно 4000.
+func main() {
+	counter := 0
+	var wg sync.WaitGroup
+
+	for w := 1; w <= 4; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 1000; i++ {
+				counter++ // Несинхронизированное чтение и запись!
+			}
+		}()
+	}
+
+	wg.Wait()
+	fmt.Printf("Итоговый counter = %d (ожидалось 4000)\n", counter)
+}
+`,
+		},
 	}
 }

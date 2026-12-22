@@ -50,6 +50,11 @@
             <button type="button" class="seg-btn" id="gogc-off" data-value="-1">off</button>
           </div>
         </div>
+
+        <button type="button" class="btn btn-toggle" id="race-toggle-btn" aria-pressed="false" title="Включить Go Race Detector (go build -race)">
+          <span class="toggle-dot" aria-hidden="true"></span>
+          <span class="mono">-race</span>
+        </button>
       </div>
 
       <div class="topbar-right">
@@ -102,6 +107,9 @@
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-escape" data-drawer-tab="escape" aria-selected="false">
               Анализ побега <span class="badge-count teal" id="escape-count-badge">0</span>
             </button>
+            <button type="button" class="tab-btn" role="tab" id="drawer-tab-race" data-drawer-tab="race" aria-selected="false">
+              Гонки (-race) <span class="badge-count" id="race-count-badge">0</span>
+            </button>
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-errors" data-drawer-tab="errors" aria-selected="false">
               Ошибки <span class="badge-count" id="errors-count-badge">0</span>
             </button>
@@ -111,6 +119,9 @@
           </div>
           <div class="drawer-body" id="drawer-body-escape" hidden>
             <div id="escape-list" class="escape-list"></div>
+          </div>
+          <div class="drawer-body" id="drawer-body-race" hidden>
+            <div id="race-list" class="escape-list"></div>
           </div>
           <div class="drawer-body" id="drawer-body-errors" hidden>
             <div id="errors-list" class="error-list"></div>

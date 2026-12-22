@@ -370,6 +370,32 @@ textarea {
   flex-shrink: 0;
 }
 
+.btn-toggle {
+  height: 30px;
+  padding: 0 9px;
+  background: var(--bg-recessed);
+  color: var(--ink-secondary);
+}
+
+.btn-toggle .toggle-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+  transition: background 0.14s ease;
+}
+
+.btn-toggle.active {
+  background: var(--rt-gc-stw-soft);
+  border-color: rgba(220, 38, 38, 0.35);
+  color: var(--rt-gc-stw);
+  font-weight: 600;
+}
+
+.btn-toggle.active .toggle-dot {
+  background: var(--rt-gc-stw);
+}
+
 .btn-sm {
   height: 26px;
   padding: 0 9px;
@@ -543,7 +569,8 @@ textarea {
   font-weight: 600;
 }
 
-.gutter-row.is-error-line {
+.gutter-row.is-error-line,
+.gutter-row.is-race-line {
   background: var(--rt-gc-stw-soft);
   color: var(--rt-gc-stw);
   font-weight: 600;
@@ -569,6 +596,7 @@ textarea {
 .esc-dot.stack { background: var(--rt-running); }
 .esc-dot.inline { background: var(--rt-wait-chan); }
 .esc-dot.error { background: var(--rt-gc-stw); }
+.esc-dot.race { background: var(--rt-gc-stw); box-shadow: 0 0 0 2px var(--rt-gc-stw-soft); }
 
 .editor-code-area {
   flex: 1;
@@ -614,7 +642,8 @@ textarea {
   background: rgba(0, 122, 110, 0.11);
 }
 
-.hl-line.error {
+.hl-line.error,
+.hl-line.race {
   background: rgba(220, 38, 38, 0.11);
 }
 

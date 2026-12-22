@@ -6,6 +6,7 @@ type RunRequest struct {
 	GoMaxProcs int    `json:"goMaxProcs"`
 	GoGC       int    `json:"goGC"`
 	TimeoutMs  int    `json:"timeoutMs"`
+	Race       bool   `json:"race"`
 }
 
 // RunResponse holds compilation diagnostics, escape notes, output, trace data, and memory summary.
@@ -18,11 +19,31 @@ type RunResponse struct {
 	DurationNs    int64         `json:"durationNs"`
 	GoMaxProcs    int           `json:"goMaxProcs"`
 	GoGC          int           `json:"goGC"`
+	RaceEnabled   bool          `json:"raceEnabled"`
+	RaceFindings  []RaceFinding `json:"raceFindings,omitempty"`
 	Stdout        string        `json:"stdout"`
 	Stderr        string        `json:"stderr"`
 	EscapeNotes   []EscapeNote  `json:"escapeNotes"`
 	Trace         *TraceData    `json:"trace,omitempty"`
 	MemSummary    MemSummary    `json:"memSummary"`
+}
+
+// RaceFinding summarizes a single WARNING: DATA RACE block emitted by Go's race detector.
+type RaceFinding struct {
+	Address  string       `json:"address"`
+	Summary  string       `json:"summary"`
+	Accesses []RaceAccess `json:"accesses"`
+	Lines    []int        `json:"lines"`
+	Raw      string       `json:"raw"`
+}
+
+// RaceAccess describes one conflicting Read or Write in a data race report.
+type RaceAccess struct {
+	Op        string `json:"op"` // "Read" | "Previous read" | "Write" | "Previous write"
+	Goroutine string `json:"goroutine"`
+	Func      string `json:"func,omitempty"`
+	File      string `json:"file,omitempty"`
+	Line      int    `json:"line,omitempty"`
 }
 
 // CompileDiag represents a single compiler error or warning on main.go.
@@ -202,6 +223,7 @@ type Preset struct {
 	Description string `json:"description"`
 	GoMaxProcs  int    `json:"goMaxProcs"`
 	GoGC        int    `json:"goGC"`
+	Race        bool   `json:"race"`
 	Code        string `json:"code"`
 }
 

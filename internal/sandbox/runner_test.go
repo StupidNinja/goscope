@@ -93,8 +93,8 @@ func TestCompileErrorLineNumberAndSanitization(t *testing.T) {
 func TestAllPresetsRunAndVisualize(t *testing.T) {
 	r := NewRunner(2)
 	presets := Presets()
-	if len(presets) != 7 {
-		t.Fatalf("expected 7 presets, got %d", len(presets))
+	if len(presets) != 8 {
+		t.Fatalf("expected 8 presets, got %d", len(presets))
 	}
 
 	for _, p := range presets {
@@ -104,11 +104,12 @@ func TestAllPresetsRunAndVisualize(t *testing.T) {
 				Code:       p.Code,
 				GoMaxProcs: p.GoMaxProcs,
 				GoGC:       p.GoGC,
+				Race:       p.Race,
 				TimeoutMs:  5000,
 			})
 			elapsed := time.Since(start)
-			t.Logf("preset=%s ok=%v build+run=%v dur=%dms numGC=%d stdoutLen=%d",
-				p.ID, resp.OK, elapsed.Round(time.Millisecond), resp.DurationNs/1e6, resp.MemSummary.NumGC, len(resp.Stdout))
+			t.Logf("preset=%s ok=%v build+run=%v dur=%dms numGC=%d races=%d stdoutLen=%d",
+				p.ID, resp.OK, elapsed.Round(time.Millisecond), resp.DurationNs/1e6, resp.MemSummary.NumGC, len(resp.RaceFindings), len(resp.Stdout))
 
 			if !resp.OK {
 				t.Fatalf("preset %s failed: compile=%q runtime=%q panic=%q", p.ID, resp.CompileError, resp.RuntimeError, resp.Panic)
@@ -194,6 +195,17 @@ func TestAllPresetsRunAndVisualize(t *testing.T) {
 					}
 					t.Fatalf("pipeline-leak expected at least 1 leaked goroutine")
 				}
+			case "data-race":
+				if !resp.RaceEnabled {
+					t.Fatalf("data-race expected RaceEnabled=true")
+				}
+				if len(resp.RaceFindings) == 0 {
+					t.Fatalf("data-race expected RaceFindings > 0")
+				}
+				if len(resp.RaceFindings[0].Lines) == 0 {
+					t.Fatalf("data-race expected conflict line numbers in main.go, got: %+v", resp.RaceFindings[0])
+				}
+				t.Logf("  detected race: %s lines=%v", resp.RaceFindings[0].Summary, resp.RaceFindings[0].Lines)
 			}
 		})
 	}

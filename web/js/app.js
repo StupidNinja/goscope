@@ -9,6 +9,7 @@ const state = {
   currentPresetId: 'worker-pool',
   goMaxProcs: 2,
   goGC: 100,
+  race: false,
   running: false,
   lastResponse: null,
   activeView: 'gmp',
@@ -28,6 +29,7 @@ const els = {
   presetDesc: document.getElementById('preset-description'),
   gmpGroup: document.getElementById('gomaxprocs-group'),
   gogcGroup: document.getElementById('gogc-group'),
+  raceBtn: document.getElementById('race-toggle-btn'),
   themeBtn: document.getElementById('theme-toggle-btn'),
   fmtBtn: document.getElementById('fmt-btn'),
   runBtn: document.getElementById('run-btn'),
@@ -36,8 +38,10 @@ const els = {
 
   stdoutContainer: document.getElementById('stdout-container'),
   escapeList: document.getElementById('escape-list'),
+  raceList: document.getElementById('race-list'),
   errorsList: document.getElementById('errors-list'),
   escapeBadge: document.getElementById('escape-count-badge'),
+  raceBadge: document.getElementById('race-count-badge'),
   errorsBadge: document.getElementById('errors-count-badge'),
   leakBadge: document.getElementById('leak-count-badge'),
 
@@ -166,6 +170,12 @@ function setSegmentedActive(groupEl, attr, value) {
   });
 }
 
+function syncRaceToggle() {
+  if (!els.raceBtn) return;
+  els.raceBtn.classList.toggle('active', Boolean(state.race));
+  els.raceBtn.setAttribute('aria-pressed', String(Boolean(state.race)));
+}
+
 function switchDrawerTab(tab) {
   state.activeDrawerTab = tab;
   document.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
@@ -175,6 +185,8 @@ function switchDrawerTab(tab) {
   });
   document.getElementById('drawer-body-output').hidden = tab !== 'output';
   document.getElementById('drawer-body-escape').hidden = tab !== 'escape';
+  const raceBody = document.getElementById('drawer-body-race');
+  if (raceBody) raceBody.hidden = tab !== 'race';
   document.getElementById('drawer-body-errors').hidden = tab !== 'errors';
 }
 
@@ -391,6 +403,44 @@ function renderDrawer(resp) {
     });
   }
 
+  // Race detector tab
+  const races = resp.raceFindings || [];
+  if (els.raceBadge) {
+    els.raceBadge.textContent = String(races.length);
+    els.raceBadge.className = races.length > 0 ? 'badge-count warn' : 'badge-count';
+  }
+  if (els.raceList) {
+    if (!resp.raceEnabled) {
+      els.raceList.innerHTML = `<div class="console-empty">Детектор гонок отключён. Нажмите кнопку <code>-race</code> на верхней панели и запустите код.</div>`;
+    } else if (races.length === 0) {
+      els.raceList.innerHTML = `<div class="console-empty">✓ Гонок данных не обнаружено (<code>go build -race</code>).</div>`;
+    } else {
+      els.raceList.innerHTML = races.map((rf, idx) => {
+        const firstLine = (rf.lines && rf.lines[0]) || 0;
+        const accessesHtml = (rf.accesses || []).map((a) => `
+          <div class="esc-expl">
+            <b>${escapeHtml(a.op)}</b> (${escapeHtml(a.goroutine)})${a.file ? ` · <span class="mono">${escapeHtml(a.file)}:${a.line}</span>` : ''}${a.func ? ` в <code>${escapeHtml(a.func)}</code>` : ''}
+          </div>
+        `).join('');
+        return `
+          <div class="error-item" ${firstLine ? `data-jump-line="${firstLine}"` : ''}>
+            <span class="esc-tag error">RACE #${idx + 1}</span>
+            <div class="esc-content">
+              <div>
+                ${rf.address ? `<span class="esc-line-ref">${escapeHtml(rf.address)}</span>` : ''}
+                <span class="esc-raw">${escapeHtml(rf.summary)}</span>
+              </div>
+              ${accessesHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+      els.raceList.querySelectorAll('[data-jump-line]').forEach((el) => {
+        el.addEventListener('click', () => editor.jumpToLine(Number(el.dataset.jumpLine)));
+      });
+    }
+  }
+
   // Errors tab
   const errs = resp.compileErrors || [];
   const errCount = errs.length > 0 ? errs.length : (resp.compileError || resp.runtimeError || resp.panic ? 1 : 0);
@@ -418,7 +468,9 @@ function renderDrawer(resp) {
 
   if (resp.compileError) {
     switchDrawerTab('errors');
-  } else if (state.activeDrawerTab === 'errors') {
+  } else if (races.length > 0) {
+    switchDrawerTab('race');
+  } else if (state.activeDrawerTab === 'errors' || (state.activeDrawerTab === 'race' && !resp.raceEnabled)) {
     switchDrawerTab('output');
   }
 }
@@ -430,7 +482,7 @@ async function runCode() {
   els.runBtn.disabled = true;
   els.runSpinner.hidden = false;
   els.runLabel.textContent = 'Запуск…';
-  els.captionPill.textContent = 'Компиляция…';
+  els.captionPill.textContent = state.race ? 'Компиляция (-race)…' : 'Компиляция…';
 
   try {
     const res = await fetch('/api/run', {
@@ -440,13 +492,14 @@ async function runCode() {
         code: editor.getValue(),
         goMaxProcs: state.goMaxProcs,
         goGC: state.goGC,
+        race: state.race,
         timeoutMs: 5000,
       }),
     });
     const resp = await res.json();
     state.lastResponse = resp;
 
-    editor.setDiagnostics(resp.escapeNotes || [], resp.compileErrors || []);
+    editor.setDiagnostics(resp.escapeNotes || [], resp.compileErrors || [], resp.raceFindings || []);
     renderDrawer(resp);
 
     const trace = resp.trace;
@@ -520,13 +573,15 @@ function selectPreset(id, autoRun = false) {
   els.presetSelect.value = id;
   els.presetDesc.textContent = preset.description;
   editor.setValue(preset.code);
-  editor.setDiagnostics([], []);
+  editor.setDiagnostics([], [], []);
   editor.setActiveLines([]);
 
   state.goMaxProcs = preset.goMaxProcs || 2;
   state.goGC = preset.goGC ?? 100;
+  state.race = Boolean(preset.race);
   setSegmentedActive(els.gmpGroup, 'value', state.goMaxProcs);
   setSegmentedActive(els.gogcGroup, 'value', state.goGC);
+  syncRaceToggle();
 
   if (autoRun) {
     runCode();
@@ -604,6 +659,13 @@ function bindControls() {
     state.goGC = Number(btn.dataset.value);
     setSegmentedActive(els.gogcGroup, 'value', state.goGC);
   });
+
+  if (els.raceBtn) {
+    els.raceBtn.addEventListener('click', () => {
+      state.race = !state.race;
+      syncRaceToggle();
+    });
+  }
 
   els.runBtn.addEventListener('click', () => runCode());
   els.fmtBtn.addEventListener('click', () => formatCode());

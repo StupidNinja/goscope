@@ -76,6 +76,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 	resp := RunResponse{
 		GoMaxProcs:  goMaxProcs,
 		GoGC:        goGC,
+		RaceEnabled: req.Race,
 		EscapeNotes: []EscapeNote{},
 	}
 
@@ -129,13 +130,25 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 	}
 
 	binPath := filepath.Join(dir, "sandbox_bin")
-	buildCtx, buildCancel := context.WithTimeout(ctx, compileTimeout)
+	buildLimit := compileTimeout
+	if req.Race {
+		buildLimit = 25 * time.Second
+	}
+	buildCtx, buildCancel := context.WithTimeout(ctx, buildLimit)
 	defer buildCancel()
 
-	buildCmd := exec.CommandContext(buildCtx, "go", "build", "-gcflags=-m", "-o", binPath, ".")
+	buildArgs := []string{"build", "-gcflags=-m"}
+	cgoEnv := "CGO_ENABLED=0"
+	if req.Race {
+		buildArgs = append(buildArgs, "-race")
+		cgoEnv = "CGO_ENABLED=1"
+	}
+	buildArgs = append(buildArgs, "-o", binPath, ".")
+
+	buildCmd := exec.CommandContext(buildCtx, "go", buildArgs...)
 	buildCmd.Dir = dir
 	buildCmd.Env = append(os.Environ(),
-		"CGO_ENABLED=0",
+		cgoEnv,
 		"GOPROXY=off",
 		"GOWORK=off",
 	)
@@ -146,7 +159,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 	if err := buildCmd.Run(); err != nil {
 		rawErr := cleanCompilerOutput(buildStderr.String()+"\n"+buildStdout.String(), dir)
 		if errors.Is(buildCtx.Err(), context.DeadlineExceeded) {
-			resp.CompileError = "Превышено время компиляции (15 сек)."
+			resp.CompileError = "Превышено время компиляции."
 			return resp
 		}
 		resp.CompileError = strings.TrimSpace(rawErr)
@@ -163,6 +176,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 
 	tracePath := filepath.Join(dir, "trace.out")
 	statsPath := filepath.Join(dir, "stats.json")
+	racePrefix := filepath.Join(dir, "race_report")
 
 	runCtx, runCancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
 	defer runCancel()
@@ -170,12 +184,17 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 	runCmd := exec.Command(binPath)
 	runCmd.Dir = dir
 	runCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	runCmd.Env = append(os.Environ(),
+	runEnv := append(os.Environ(),
 		fmt.Sprintf("GOSCOPE_GOMAXPROCS=%d", goMaxProcs),
 		fmt.Sprintf("GOSCOPE_GOGC=%d", goGC),
 		"GOSCOPE_TRACE_FILE="+tracePath,
 		"GOSCOPE_STATS_FILE="+statsPath,
 	)
+	if req.Race {
+		// halt_on_error=0 lets trace.Stop() finish cleanly while writing structured race reports to disk.
+		runEnv = append(runEnv, fmt.Sprintf("GORACE=log_path=%s halt_on_error=0", racePrefix))
+	}
+	runCmd.Env = runEnv
 
 	stdoutBuf := &cappedBuffer{limit: maxOutputBytes}
 	stderrBuf := &cappedBuffer{limit: maxOutputBytes}
@@ -207,6 +226,19 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 	resp.Stdout = stdoutBuf.String()
 	resp.Stderr = stderrBuf.String()
 
+	if req.Race {
+		if matches, globErr := filepath.Glob(racePrefix + "*"); globErr == nil && len(matches) > 0 {
+			var combined strings.Builder
+			for _, m := range matches {
+				if b, readErr := os.ReadFile(m); readErr == nil {
+					combined.Write(b)
+					combined.WriteByte('\n')
+				}
+			}
+			resp.RaceFindings = parseRaceReports(combined.String(), dir)
+		}
+	}
+
 	if timedOut {
 		resp.RuntimeError = fmt.Sprintf("Программа остановлена по таймауту (%d мс). Проверьте бесконечные циклы или блокировки.", timeoutMs)
 		return resp
@@ -220,7 +252,8 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 		resp.MemSummary = stats.MemSummary
 	}
 
-	if runErr != nil && resp.Panic == "" {
+	// Go race detector exits with status 66 when races are found even if halt_on_error=0; treat that as normal completion with race findings.
+	if runErr != nil && resp.Panic == "" && len(resp.RaceFindings) == 0 {
 		resp.RuntimeError = fmt.Sprintf("Процесс завершился с ошибкой: %v", runErr)
 	}
 
