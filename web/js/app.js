@@ -6,6 +6,7 @@ import { InspectorView } from './inspector.js';
 import { renderCompareView } from './compare_view.js';
 import { GoroutineGraphView } from './graph_view.js';
 import { getLang, setLang, isEn, t, presetTitle, presetDesc, escapeExplanation } from './i18n.js';
+import { ChallengesView } from './challenges_view.js';
 
 const state = {
   presets: [],
@@ -50,6 +51,7 @@ const els = {
   errorsBadge: document.getElementById('errors-count-badge'),
   leakBadge: document.getElementById('leak-count-badge'),
   comparePinnedBadge: document.getElementById('compare-pinned-badge'),
+  challengesBadge: document.getElementById('challenges-progress-badge'),
 
   pbReset: document.getElementById('pb-reset-btn'),
   pbPrev: document.getElementById('pb-prev-btn'),
@@ -72,6 +74,7 @@ const els = {
   gcRoot: document.getElementById('gc-view-root'),
   inspectorRoot: document.getElementById('inspector-root'),
   compareRoot: document.getElementById('compare-view-root'),
+  challengesRoot: document.getElementById('challenges-view-root'),
 
   tlZoomOut: document.getElementById('tl-zoom-out'),
   tlZoomIn: document.getElementById('tl-zoom-in'),
@@ -182,6 +185,25 @@ const inspectorView = new InspectorView({
   onSeek: (ns, ln) => seekTo(ns, ln),
 });
 
+const challengesView = new ChallengesView({
+  root: els.challengesRoot,
+  badgeEl: els.challengesBadge,
+  onLoadChallenge: (ch) => {
+    els.presetDesc.textContent = isEn() ? ch.titleEn : ch.titleRu;
+    editor.setValue(ch.starterCode);
+    editor.setDiagnostics([], [], []);
+    editor.setActiveLines([]);
+    state.goMaxProcs = ch.goMaxProcs || 2;
+    state.goGC = ch.goGC ?? 100;
+    state.race = Boolean(ch.race);
+    setSegmentedActive(els.gmpGroup, 'value', state.goMaxProcs);
+    setSegmentedActive(els.gogcGroup, 'value', state.goGC);
+    syncRaceToggle();
+    runCode();
+  },
+  onRunCheck: () => runCode(),
+});
+
 function setSegmentedActive(groupEl, attr, value) {
   groupEl.querySelectorAll('.seg-btn').forEach((btn) => {
     btn.classList.toggle('active', String(btn.dataset[attr]) === String(value));
@@ -219,7 +241,7 @@ function refreshCompareView() {
 
 function pinBaselineRun() {
   if (!state.lastResponse?.trace) {
-    showToast('Сначала выполните запуск кода');
+    showToast(t('toastRunFirst'));
     return;
   }
   const now = new Date();
@@ -230,14 +252,14 @@ function pinBaselineRun() {
   };
   if (els.comparePinnedBadge) els.comparePinnedBadge.hidden = false;
   refreshCompareView();
-  showToast('Текущий прогон закреплён как Эталон A');
+  showToast(t('toastPinned'));
 }
 
 function clearBaselineRun() {
   state.baselineSnap = null;
   if (els.comparePinnedBadge) els.comparePinnedBadge.hidden = true;
   refreshCompareView();
-  showToast('Эталон A сброшен');
+  showToast(t('toastCleared'));
 }
 
 function switchView(view) {
@@ -264,6 +286,8 @@ function switchView(view) {
     requestAnimationFrame(() => drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln)));
   } else if (view === 'compare') {
     requestAnimationFrame(() => refreshCompareView());
+  } else if (view === 'challenges') {
+    requestAnimationFrame(() => challengesView.render());
   } else if (view === 'gmp') {
     renderAtCurrentTime();
   }
@@ -313,7 +337,7 @@ function renderPresetOptions() {
     .join('');
   if (cur) els.presetSelect.value = cur;
   const activePreset = state.presets.find((p) => p.id === cur);
-  if (activePreset) {
+  if (activePreset && !challengesView.loadedId) {
     els.presetDesc.textContent = presetDesc(activePreset);
   }
 }
@@ -334,6 +358,7 @@ function applyTranslations() {
   if (state.presets.length > 0) {
     renderPresetOptions();
   }
+  challengesView.render();
   if (state.lastResponse) {
     renderDrawer(state.lastResponse);
     if (state.lastResponse.trace) {
@@ -602,6 +627,7 @@ async function runCode() {
 
     editor.setDiagnostics(resp.escapeNotes || [], resp.compileErrors || [], resp.raceFindings || []);
     renderDrawer(resp);
+    challengesView.evaluateRun(resp, editor.getValue());
 
     const trace = resp.trace;
     if (trace) {
@@ -672,6 +698,7 @@ async function formatCode() {
 function selectPreset(id, autoRun = false) {
   const preset = state.presets.find((p) => p.id === id);
   if (!preset) return;
+  challengesView.loadedId = null;
   state.currentPresetId = id;
   els.presetSelect.value = id;
   els.presetDesc.textContent = presetDesc(preset);

@@ -195,6 +195,9 @@
             <button type="button" class="tab-btn" role="tab" id="view-tab-compare" data-view="compare" aria-selected="false">
               <span data-i18n="viewCompare">Сравнение A/B</span> <span class="badge-count teal" id="compare-pinned-badge" hidden>A</span>
             </button>
+            <button type="button" class="tab-btn" role="tab" id="view-tab-challenges" data-view="challenges" aria-selected="false">
+              <span data-i18n="viewChallenges">Практикум</span> <span class="badge-count teal" id="challenges-progress-badge">0/4</span>
+            </button>
           </nav>
 
           <div class="run-stats-strip" id="run-stats-strip">
@@ -275,6 +278,11 @@
             <div id="compare-view-root">
               <div class="empty-state">Закрепите текущий прогон как Эталон A, чтобы сравнить метрики двух запусков.</div>
             </div>
+          </div>
+
+          <!-- 6. Interactive Go Runtime Challenges -->
+          <div class="view-panel" id="view-challenges" role="tabpanel" aria-labelledby="view-tab-challenges">
+            <div id="challenges-view-root" style="display:flex;flex-direction:column;gap:12px;"></div>
           </div>
         </div>
       </section>
