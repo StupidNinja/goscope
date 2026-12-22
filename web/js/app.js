@@ -6,7 +6,18 @@ import { InspectorView } from './inspector.js';
 import { renderCompareView } from './compare_view.js';
 import { GoroutineGraphView } from './graph_view.js';
 import { getLang, setLang, isEn, t, presetTitle, presetDesc, escapeExplanation } from './i18n.js';
-import { ChallengesView } from './challenges_view.js';
+import { ChallengesView, CHALLENGES } from './challenges_view.js';
+import { CommandPalette } from './command_palette.js';
+
+const VIEW_ORDER = [
+  { id: 'gmp', labelKey: 'viewGMP' },
+  { id: 'timeline', labelKey: 'viewTimeline' },
+  { id: 'graph', labelKey: 'viewGraph' },
+  { id: 'gc', labelKey: 'viewGC' },
+  { id: 'inspector', labelKey: 'viewInspector' },
+  { id: 'compare', labelKey: 'viewCompare' },
+  { id: 'challenges', labelKey: 'viewChallenges' },
+];
 
 const state = {
   presets: [],
@@ -18,6 +29,9 @@ const state = {
   lastResponse: null,
   baselineSnap: null,
   activeView: 'gmp',
+  splitEnabled: false,
+  secondaryView: 'timeline',
+  zenMode: null, // null | 'right' | 'left'
   activeDrawerTab: 'output',
 
   // Playback state
@@ -35,12 +49,19 @@ const els = {
   gmpGroup: document.getElementById('gomaxprocs-group'),
   gogcGroup: document.getElementById('gogc-group'),
   raceBtn: document.getElementById('race-toggle-btn'),
+  cmdPaletteBtn: document.getElementById('cmd-palette-btn'),
   langBtn: document.getElementById('lang-toggle-btn'),
   themeBtn: document.getElementById('theme-toggle-btn'),
   fmtBtn: document.getElementById('fmt-btn'),
   runBtn: document.getElementById('run-btn'),
   runSpinner: document.getElementById('run-btn-spinner'),
   runLabel: document.getElementById('run-btn-label'),
+
+  splitViewBtn: document.getElementById('split-view-btn'),
+  splitViewSelect: document.getElementById('split-view-select'),
+  zenRightBtn: document.getElementById('zen-right-btn'),
+  zenLeftBtn: document.getElementById('zen-left-btn'),
+  viewContainer: document.getElementById('view-container'),
 
   stdoutContainer: document.getElementById('stdout-container'),
   escapeList: document.getElementById('escape-list'),
@@ -143,12 +164,7 @@ function initTheme() {
       els.themeBtn.textContent = '☾';
       localStorage.setItem('goscope-theme', 'dark');
     }
-    timelineView.render();
-    graphView.renderCanvas();
-    if (state.lastResponse?.trace) {
-      drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
-    }
-    if (state.activeView === 'compare') refreshCompareView();
+    rerenderVisibleCanvases();
   });
 }
 
@@ -262,35 +278,119 @@ function clearBaselineRun() {
   showToast(t('toastCleared'));
 }
 
+function isViewVisible(view) {
+  return state.activeView === view || (state.splitEnabled && state.secondaryView === view);
+}
+
+function renderSplitSelectOptions() {
+  if (!els.splitViewSelect) return;
+  const options = VIEW_ORDER.filter((v) => v.id !== state.activeView);
+  if (state.secondaryView === state.activeView && options.length > 0) {
+    state.secondaryView = options[0].id;
+  }
+  els.splitViewSelect.innerHTML = options
+    .map((v) => `<option value="${v.id}">${escapeHtml(t(v.labelKey))}</option>`)
+    .join('');
+  els.splitViewSelect.value = state.secondaryView;
+}
+
+function syncLayoutUI() {
+  if (els.viewContainer) {
+    els.viewContainer.classList.toggle('is-split', state.splitEnabled);
+  }
+  if (els.splitViewSelect) {
+    els.splitViewSelect.hidden = !state.splitEnabled;
+    if (state.splitEnabled) renderSplitSelectOptions();
+  }
+  if (els.splitViewBtn) {
+    els.splitViewBtn.classList.toggle('active', state.splitEnabled);
+    els.splitViewBtn.setAttribute('aria-pressed', String(state.splitEnabled));
+    const span = els.splitViewBtn.querySelector('[data-i18n]');
+    if (span) span.textContent = state.splitEnabled ? t('splitExitBtn') : t('splitBtn');
+  }
+
+  document.querySelectorAll('.view-panel').forEach((p) => {
+    const id = p.id.replace('view-', '');
+    p.classList.toggle('active', id === state.activeView);
+    p.classList.toggle('split-secondary', state.splitEnabled && id === state.secondaryView);
+  });
+
+  if (els.workspace) {
+    els.workspace.classList.toggle('zen-right', state.zenMode === 'right');
+    els.workspace.classList.toggle('zen-left', state.zenMode === 'left');
+  }
+  if (els.zenRightBtn) els.zenRightBtn.classList.toggle('active', state.zenMode === 'right');
+  if (els.zenLeftBtn) els.zenLeftBtn.classList.toggle('active', state.zenMode === 'left');
+}
+
+function toggleSplitView() {
+  state.splitEnabled = !state.splitEnabled;
+  if (state.splitEnabled && state.secondaryView === state.activeView) {
+    const fallback = VIEW_ORDER.find((v) => v.id !== state.activeView);
+    state.secondaryView = fallback ? fallback.id : 'timeline';
+  }
+  syncLayoutUI();
+  requestAnimationFrame(() => rerenderVisibleCanvases(true));
+}
+
+function setZenMode(mode) {
+  state.zenMode = state.zenMode === mode ? null : mode;
+  syncLayoutUI();
+  requestAnimationFrame(() => rerenderVisibleCanvases(true));
+}
+
+function renderViewIfNeeded(view, forceLayout = false) {
+  const resp = state.lastResponse;
+  const trace = resp?.trace;
+  if (view === 'gmp') {
+    if (trace) {
+      renderGMPStage(els.gmpRoot, trace, state.tNs, resp.memSummary, {
+        onSeek: (ns, ln) => seekTo(ns, ln),
+        onJumpLine: (ln) => editor.jumpToLine(ln),
+        onSwitchView: (v) => switchView(v),
+      });
+    }
+  } else if (view === 'timeline') {
+    if (forceLayout) timelineView.render();
+    else timelineView.setTime(state.tNs);
+  } else if (view === 'graph') {
+    if (forceLayout) graphView._computeGraph();
+    graphView.setTime(state.tNs);
+  } else if (view === 'gc' && trace) {
+    drawHeapChart(document.getElementById('gc-heap-canvas'), trace, state.tNs, (ns, ln) => seekTo(ns, ln));
+  } else if (view === 'compare') {
+    refreshCompareView();
+  } else if (view === 'challenges') {
+    challengesView.render();
+  }
+}
+
+function rerenderVisibleCanvases(forceLayout = false) {
+  if (isViewVisible('timeline')) renderViewIfNeeded('timeline', true);
+  if (isViewVisible('graph')) renderViewIfNeeded('graph', true);
+  if (isViewVisible('gc') && state.lastResponse?.trace) {
+    drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
+  }
+  if (isViewVisible('compare')) refreshCompareView();
+  if (forceLayout && isViewVisible('gmp')) renderViewIfNeeded('gmp', true);
+  if (forceLayout && isViewVisible('challenges')) challengesView.render();
+}
+
 function switchView(view) {
+  if (state.splitEnabled && view === state.secondaryView && view !== state.activeView) {
+    state.secondaryView = state.activeView;
+  }
   state.activeView = view;
   document.querySelectorAll('[data-view]').forEach((btn) => {
     const active = btn.dataset.view === view;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
   });
-  document.querySelectorAll('.view-panel').forEach((p) => {
-    p.classList.toggle('active', p.id === `view-${view}`);
-  });
-  const vc = document.getElementById('view-container');
-  if (vc) vc.scrollTop = 0;
-
-  if (view === 'timeline') {
-    requestAnimationFrame(() => timelineView.setTime(state.tNs));
-  } else if (view === 'graph') {
-    requestAnimationFrame(() => {
-      graphView._computeGraph();
-      graphView.setTime(state.tNs);
-    });
-  } else if (view === 'gc' && state.lastResponse?.trace) {
-    requestAnimationFrame(() => drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln)));
-  } else if (view === 'compare') {
-    requestAnimationFrame(() => refreshCompareView());
-  } else if (view === 'challenges') {
-    requestAnimationFrame(() => challengesView.render());
-  } else if (view === 'gmp') {
-    renderAtCurrentTime();
+  syncLayoutUI();
+  if (!state.splitEnabled && els.viewContainer) {
+    els.viewContainer.scrollTop = 0;
   }
+  requestAnimationFrame(() => renderViewIfNeeded(view, true));
 }
 
 function renderScrubberMarkers(trace) {
@@ -350,11 +450,14 @@ function applyTranslations() {
     const key = el.dataset.i18n;
     if (key === 'runBtn' && state.running) {
       el.textContent = t('runningBtn');
+    } else if (key === 'splitBtn') {
+      el.textContent = state.splitEnabled ? t('splitExitBtn') : t('splitBtn');
     } else {
       el.textContent = t(key);
     }
   });
   els.pbPlay.textContent = state.playing ? t('pbPause') : t('pbPlay');
+  if (state.splitEnabled) renderSplitSelectOptions();
   if (state.presets.length > 0) {
     renderPresetOptions();
   }
@@ -407,17 +510,20 @@ function renderAtCurrentTime() {
   const lines = getActiveLinesAt(trace, state.tNs);
   editor.setActiveLines(lines);
 
-  if (state.activeView === 'gmp') {
+  if (isViewVisible('gmp')) {
     renderGMPStage(els.gmpRoot, trace, state.tNs, resp.memSummary, {
       onSeek: (ns, ln) => seekTo(ns, ln),
       onJumpLine: (ln) => editor.jumpToLine(ln),
       onSwitchView: (v) => switchView(v),
     });
-  } else if (state.activeView === 'timeline') {
+  }
+  if (isViewVisible('timeline')) {
     timelineView.setTime(state.tNs);
-  } else if (state.activeView === 'graph') {
+  }
+  if (isViewVisible('graph')) {
     graphView.setTime(state.tNs);
-  } else if (state.activeView === 'gc') {
+  }
+  if (isViewVisible('gc')) {
     drawHeapChart(document.getElementById('gc-heap-canvas'), trace, state.tNs, (ns, ln) => seekTo(ns, ln));
   }
 }
@@ -740,15 +846,7 @@ function initSplitters() {
       const rect = els.workspace.getBoundingClientRect();
       const pct = Math.max(26, Math.min(68, ((e.clientX - rect.left) / rect.width) * 100));
       els.paneLeft.style.width = `${pct}%`;
-      if (state.activeView === 'timeline') timelineView.render();
-      if (state.activeView === 'graph') {
-        graphView._computeGraph();
-        graphView.renderCanvas();
-      }
-      if (state.activeView === 'gc' && state.lastResponse?.trace) {
-        drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
-      }
-      if (state.activeView === 'compare') refreshCompareView();
+      rerenderVisibleCanvases();
     }
     if (draggingH) {
       const rect = els.paneLeft.getBoundingClientRect();
@@ -769,17 +867,105 @@ function initSplitters() {
   });
 
   window.addEventListener('resize', () => {
-    if (state.activeView === 'timeline') timelineView.render();
-    if (state.activeView === 'graph') {
-      graphView._computeGraph();
-      graphView.renderCanvas();
-    }
-    if (state.activeView === 'gc' && state.lastResponse?.trace) {
-      drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
-    }
-    if (state.activeView === 'compare') refreshCompareView();
+    rerenderVisibleCanvases();
   });
 }
+
+function buildCommandItems() {
+  const en = isEn();
+  const gActions = en ? 'Actions' : 'Действия';
+  const gViews = en ? 'Views' : 'Вкладки визуализации';
+  const gRuntime = en ? 'Runtime Config' : 'Параметры рантайма';
+  const gPresets = en ? 'Presets' : 'Учебные примеры';
+  const gChallenges = en ? 'Challenges' : 'Практикум';
+
+  const items = [
+    { group: gActions, title: en ? 'Run code' : 'Запустить код', hint: 'Ctrl+Enter', keywords: 'run exec start', run: () => runCode() },
+    { group: gActions, title: en ? 'Format code (gofmt)' : 'Форматировать код (gofmt)', keywords: 'format gofmt', run: () => formatCode() },
+    { group: gActions, title: en ? 'Pin current run as Baseline A' : 'Закрепить прогон как Эталон A', keywords: 'pin baseline compare ab', run: () => { pinBaselineRun(); switchView('compare'); } },
+    { group: gActions, title: state.splitEnabled ? (en ? 'Exit Split View' : 'Отключить Split View') : (en ? 'Enable Split View (2 panes)' : 'Включить Split View (2 окна)'), keywords: 'split dual two pane', run: () => toggleSplitView() },
+    { group: gActions, title: en ? 'Toggle Zen Visualizer' : 'Zen-режим: визуализатор на весь экран', keywords: 'zen fullscreen visualizer', run: () => setZenMode('right') },
+    { group: gActions, title: en ? 'Toggle Zen Editor' : 'Zen-режим: редактор на весь экран', keywords: 'zen fullscreen editor', run: () => setZenMode('left') },
+    { group: gActions, title: en ? 'Toggle Dark / Light theme' : 'Переключить тему (Светлая / Тёмная)', keywords: 'theme dark light', run: () => els.themeBtn.click() },
+    { group: gActions, title: en ? 'Switch language (RU / EN)' : 'Сменить язык (RU / EN)', hint: getLang().toUpperCase(), keywords: 'lang language ru en', run: () => els.langBtn.click() },
+  ];
+
+  VIEW_ORDER.forEach((v, idx) => {
+    items.push({
+      group: gViews,
+      title: t(v.labelKey),
+      hint: String(idx + 1),
+      keywords: `view tab ${v.id}`,
+      run: () => switchView(v.id),
+    });
+  });
+
+  [1, 2, 4].forEach((n) => {
+    items.push({
+      group: gRuntime,
+      title: `GOMAXPROCS = ${n}`,
+      hint: state.goMaxProcs === n ? '✓' : '',
+      keywords: 'gomaxprocs cpu procs threads',
+      run: () => {
+        state.goMaxProcs = n;
+        setSegmentedActive(els.gmpGroup, 'value', n);
+        showToast(`GOMAXPROCS = ${n}`);
+      },
+    });
+  });
+
+  [20, 50, 100, 200, -1].forEach((val) => {
+    const label = val === -1 ? 'off' : `${val}%`;
+    items.push({
+      group: gRuntime,
+      title: `GOGC = ${label}`,
+      hint: state.goGC === val ? '✓' : '',
+      keywords: 'gogc gc memory heap',
+      run: () => {
+        state.goGC = val;
+        setSegmentedActive(els.gogcGroup, 'value', val);
+        showToast(`GOGC = ${label}`);
+      },
+    });
+  });
+
+  items.push({
+    group: gRuntime,
+    title: state.race ? (en ? 'Disable Race Detector (-race)' : 'Выключить детектор гонок (-race)') : (en ? 'Enable Race Detector (-race)' : 'Включить детектор гонок (-race)'),
+    hint: state.race ? 'ON' : 'OFF',
+    keywords: 'race detector data race',
+    run: () => {
+      state.race = !state.race;
+      syncRaceToggle();
+      showToast(`-race: ${state.race ? 'ON' : 'OFF'}`);
+    },
+  });
+
+  for (const p of state.presets || []) {
+    items.push({
+      group: gPresets,
+      title: presetTitle(p),
+      keywords: `preset example ${p.id} ${p.category}`,
+      run: () => selectPreset(p.id, true),
+    });
+  }
+
+  for (const ch of CHALLENGES || []) {
+    items.push({
+      group: gChallenges,
+      title: en ? ch.titleEn : ch.titleRu,
+      keywords: `challenge exercise task ${ch.id}`,
+      run: () => {
+        switchView('challenges');
+        challengesView.loadChallenge(ch.id);
+      },
+    });
+  }
+
+  return items;
+}
+
+const commandPalette = new CommandPalette({ getItems: () => buildCommandItems() });
 
 function bindControls() {
   els.presetSelect.addEventListener('change', () => {
@@ -805,6 +991,30 @@ function bindControls() {
       state.race = !state.race;
       syncRaceToggle();
     });
+  }
+
+  if (els.cmdPaletteBtn) {
+    els.cmdPaletteBtn.addEventListener('click', () => commandPalette.toggle());
+  }
+
+  if (els.splitViewBtn) {
+    els.splitViewBtn.addEventListener('click', () => toggleSplitView());
+  }
+
+  if (els.splitViewSelect) {
+    els.splitViewSelect.addEventListener('change', () => {
+      state.secondaryView = els.splitViewSelect.value;
+      syncLayoutUI();
+      requestAnimationFrame(() => renderViewIfNeeded(state.secondaryView, true));
+    });
+  }
+
+  if (els.zenRightBtn) {
+    els.zenRightBtn.addEventListener('click', () => setZenMode('right'));
+  }
+
+  if (els.zenLeftBtn) {
+    els.zenLeftBtn.addEventListener('click', () => setZenMode('left'));
   }
 
   if (els.pinRunBtn) {
@@ -859,6 +1069,25 @@ function bindControls() {
   els.tlShowEdges.addEventListener('change', () => timelineView.setShowEdges(els.tlShowEdges.checked));
 
   window.addEventListener('keydown', (e) => {
+    // Global Ctrl+K / Cmd+K works even inside editor textarea.
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      commandPalette.toggle();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (commandPalette.isOpen) {
+        commandPalette.close();
+        return;
+      }
+      if (state.zenMode) {
+        state.zenMode = null;
+        syncLayoutUI();
+        requestAnimationFrame(() => rerenderVisibleCanvases(true));
+        return;
+      }
+    }
+    if (commandPalette.isOpen) return;
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     if (e.code === 'Space') {
       e.preventDefault();
@@ -867,6 +1096,13 @@ function bindControls() {
       stepEvent(1);
     } else if (e.key === 'ArrowLeft') {
       stepEvent(-1);
+    } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key >= '1' && e.key <= '9') {
+      const tabs = document.querySelectorAll('.view-tabs [data-view]');
+      const idx = Number(e.key) - 1;
+      if (tabs[idx]) {
+        e.preventDefault();
+        switchView(tabs[idx].dataset.view);
+      }
     }
   });
 }
@@ -875,6 +1111,7 @@ async function boot() {
   initTheme();
   bindControls();
   initSplitters();
+  syncLayoutUI();
   applyTranslations();
 
   try {

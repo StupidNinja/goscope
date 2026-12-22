@@ -503,4 +503,14 @@ export class ChallengesView {
       });
     }
   }
+
+  loadChallenge(id) {
+    const ch = CHALLENGES.find((c) => c.id === id);
+    if (!ch) return;
+    this.activeId = ch.id;
+    this.loadedId = ch.id;
+    this.showHint = false;
+    this.render();
+    if (this.onLoadChallenge) this.onLoadChallenge(ch);
+  }
 }

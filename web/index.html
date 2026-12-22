@@ -58,6 +58,7 @@
       </div>
 
       <div class="topbar-right">
+        <button type="button" class="btn btn-sm mono" id="cmd-palette-btn" title="Command Palette (Ctrl+K)">⌘K</button>
         <button type="button" class="btn mono" id="lang-toggle-btn" title="Switch interface language (RU / EN)" aria-label="Language RU / EN" style="padding:0 8px;font-size:11px;font-weight:700;">RU</button>
         <button type="button" class="btn btn-icon" id="theme-toggle-btn" title="Переключить тему / Toggle theme" aria-label="Toggle theme">☀</button>
         <button type="button" class="btn" id="fmt-btn" data-i18n="fmtBtn" title="gofmt">Форматировать</button>
@@ -74,11 +75,16 @@
       <!-- Left Pane: Editor + Output Drawer -->
       <section class="pane-left" id="pane-left" aria-label="Go Editor">
         <div class="editor-header">
-          <div class="file-tab">
-            <span class="file-dot" aria-hidden="true"></span>
-            <span>main.go</span>
+          <div class="editor-header-left">
+            <div class="file-tab">
+              <span class="file-dot" aria-hidden="true"></span>
+              <span>main.go</span>
+            </div>
+            <div class="preset-meta-text" id="preset-description">Выберите пример или напишите свой код</div>
           </div>
-          <div class="preset-meta-text" id="preset-description">Выберите пример или напишите свой код</div>
+          <div class="editor-toolbar">
+            <button type="button" class="btn btn-sm btn-icon" id="zen-left-btn" title="Zen Mode (Fullscreen Editor)" aria-label="Toggle fullscreen editor">⛶</button>
+          </div>
         </div>
 
         <div class="editor-shell" id="editor-shell">
@@ -170,7 +176,15 @@
 
           <div class="playback-caption">
             <span class="caption-text" id="playback-caption">Нажмите «Запустить», чтобы записать реальную трассировку Go 1.24</span>
-            <span class="caption-pill" id="caption-status-pill">Ожидание</span>
+            <div class="playback-meta-right">
+              <div class="run-stats-strip" id="run-stats-strip">
+                <button type="button" class="btn btn-sm btn-pin" id="pin-run-btn" data-i18n="pinRunBtn" title="Pin Baseline A">📌 Эталон A</button>
+                <span>G: <b id="stat-g-count">0</b></span>
+                <span>GC: <b id="stat-gc-count">0</b></span>
+                <span>Δ: <b id="stat-dur">0 мс</b></span>
+              </div>
+              <span class="caption-pill" id="caption-status-pill">Ожидание</span>
+            </div>
           </div>
         </div>
 
@@ -178,33 +192,32 @@
         <div class="view-tabs-bar">
           <nav class="view-tabs" role="tablist" aria-label="Visualizer views">
             <button type="button" class="tab-btn active" role="tab" id="view-tab-gmp" data-view="gmp" aria-selected="true">
-              <span data-i18n="viewGMP">Сцена G-M-P и GC</span>
+              <span class="tab-kbd">1</span><span data-i18n="viewGMP">G-M-P и GC</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-timeline" data-view="timeline" aria-selected="false">
-              <span data-i18n="viewTimeline">Таймлайн (Gantt)</span>
+              <span class="tab-kbd">2</span><span data-i18n="viewTimeline">Gantt</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-graph" data-view="graph" aria-selected="false">
-              <span data-i18n="viewGraph">Граф G</span>
+              <span class="tab-kbd">3</span><span data-i18n="viewGraph">Граф G</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-gc" data-view="gc" aria-selected="false">
-              <span data-i18n="viewGC">Память и GC</span>
+              <span class="tab-kbd">4</span><span data-i18n="viewGC">Память/GC</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-inspector" data-view="inspector" aria-selected="false">
-              <span data-i18n="viewInspector">Горутины и события</span> <span class="badge-count" id="leak-count-badge" hidden>0</span>
+              <span class="tab-kbd">5</span><span data-i18n="viewInspector">Горутины</span> <span class="badge-count" id="leak-count-badge" hidden>0</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-compare" data-view="compare" aria-selected="false">
-              <span data-i18n="viewCompare">Сравнение A/B</span> <span class="badge-count teal" id="compare-pinned-badge" hidden>A</span>
+              <span class="tab-kbd">6</span><span data-i18n="viewCompare">A/B</span> <span class="badge-count teal" id="compare-pinned-badge" hidden>A</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-challenges" data-view="challenges" aria-selected="false">
-              <span data-i18n="viewChallenges">Практикум</span> <span class="badge-count teal" id="challenges-progress-badge">0/4</span>
+              <span class="tab-kbd">7</span><span data-i18n="viewChallenges">Практикум</span> <span class="badge-count teal" id="challenges-progress-badge">0/4</span>
             </button>
           </nav>
 
-          <div class="run-stats-strip" id="run-stats-strip">
-            <button type="button" class="btn btn-sm" id="pin-run-btn" data-i18n="pinRunBtn" title="Pin Baseline A">📌 Эталон A</button>
-            <span>G: <b id="stat-g-count">0</b></span>
-            <span>GC: <b id="stat-gc-count">0</b></span>
-            <span>Δ: <b id="stat-dur">0 мс</b></span>
+          <div class="view-layout-actions">
+            <select id="split-view-select" class="select-control select-sm" hidden aria-label="Secondary split view"></select>
+            <button type="button" class="btn btn-sm" id="split-view-btn" aria-pressed="false" title="Split View"><span data-i18n="splitBtn">⊞ Сплит</span></button>
+            <button type="button" class="btn btn-sm btn-icon" id="zen-right-btn" title="Zen Mode (Fullscreen Visualizer)" aria-label="Toggle fullscreen visualizer">⛶</button>
           </div>
         </div>
 
