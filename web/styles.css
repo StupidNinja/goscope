@@ -2488,4 +2488,43 @@ table.data-table tbody tr.is-leaked {
   color: var(--ink-primary);
 }
 
+/* Flamegraph Profiler */
+.fg-breadcrumbs {
+  font-size: 11.5px;
+  padding: 4px 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.fg-canvas-panel {
+  padding: 6px;
+  overflow: auto;
+  flex: 1;
+  min-height: 200px;
+}
+
+.fg-canvas-wrap {
+  width: 100%;
+  min-height: 180px;
+  overflow-y: auto;
+}
+
+.fg-detail-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  font-size: 12px;
+}
+
+
 

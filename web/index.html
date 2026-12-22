@@ -209,14 +209,17 @@
             <button type="button" class="tab-btn" role="tab" id="view-tab-gc" data-view="gc" aria-selected="false">
               <span class="tab-kbd">4</span><span data-i18n="viewGC">Память/GC</span>
             </button>
+            <button type="button" class="tab-btn" role="tab" id="view-tab-flamegraph" data-view="flamegraph" aria-selected="false">
+              <span class="tab-kbd">5</span><span data-i18n="viewFlame">Профиль</span>
+            </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-inspector" data-view="inspector" aria-selected="false">
-              <span class="tab-kbd">5</span><span data-i18n="viewInspector">Горутины</span> <span class="badge-count" id="leak-count-badge" hidden>0</span>
+              <span class="tab-kbd">6</span><span data-i18n="viewInspector">Горутины</span> <span class="badge-count" id="leak-count-badge" hidden>0</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-compare" data-view="compare" aria-selected="false">
-              <span class="tab-kbd">6</span><span data-i18n="viewCompare">A/B</span> <span class="badge-count teal" id="compare-pinned-badge" hidden>A</span>
+              <span class="tab-kbd">7</span><span data-i18n="viewCompare">A/B</span> <span class="badge-count teal" id="compare-pinned-badge" hidden>A</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-challenges" data-view="challenges" aria-selected="false">
-              <span class="tab-kbd">7</span><span data-i18n="viewChallenges">Практикум</span> <span class="badge-count teal" id="challenges-progress-badge">0/4</span>
+              <span class="tab-kbd">8</span><span data-i18n="viewChallenges">Практикум</span> <span class="badge-count teal" id="challenges-progress-badge">0/4</span>
             </button>
           </nav>
 
@@ -282,6 +285,13 @@
           <div class="view-panel" id="view-gc" role="tabpanel" aria-labelledby="view-tab-gc">
             <div id="gc-view-root">
               <div class="empty-state">Запустите программу, чтобы увидеть графики кучи и циклов сборки мусора.</div>
+            </div>
+          </div>
+
+          <!-- 3b. CPU & Blocking Flamegraph -->
+          <div class="view-panel" id="view-flamegraph" role="tabpanel" aria-labelledby="view-tab-flamegraph">
+            <div id="flamegraph-view-root" style="display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;">
+              <div class="empty-state">Запустите программу, чтобы построить Flamegraph CPU и блокировок.</div>
             </div>
           </div>
 

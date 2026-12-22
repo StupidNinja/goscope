@@ -23,9 +23,22 @@ type RunResponse struct {
 	RaceFindings  []RaceFinding `json:"raceFindings,omitempty"`
 	Stdout        string        `json:"stdout"`
 	Stderr        string        `json:"stderr"`
-	EscapeNotes   []EscapeNote  `json:"escapeNotes"`
-	Trace         *TraceData    `json:"trace,omitempty"`
-	MemSummary    MemSummary    `json:"memSummary"`
+	EscapeNotes   []EscapeNote          `json:"escapeNotes"`
+	Trace         *TraceData            `json:"trace,omitempty"`
+	Profiles      map[string]*FlameNode `json:"profiles,omitempty"`
+	MemSummary    MemSummary            `json:"memSummary"`
+}
+
+// FlameNode represents one frame node in an execution or blocking flamegraph tree.
+type FlameNode struct {
+	Name     string       `json:"name"`
+	FullName string       `json:"fullName,omitempty"`
+	File     string       `json:"file,omitempty"`
+	Line     int          `json:"line,omitempty"`
+	ValueNs  int64        `json:"valueNs"`
+	SelfNs   int64        `json:"selfNs"`
+	Count    int64        `json:"count,omitempty"`
+	Children []*FlameNode `json:"children,omitempty"`
 }
 
 // RaceFinding summarizes a single WARNING: DATA RACE block emitted by Go's race detector.

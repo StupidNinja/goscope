@@ -10,6 +10,7 @@ import { ChallengesView, CHALLENGES } from './challenges_view.js';
 import { CommandPalette } from './command_palette.js';
 import { GoroutineFocusDrawer } from './goroutine_focus.js';
 import { HelpModal } from './help_modal.js';
+import { FlamegraphView } from './flamegraph_view.js';
 
 const DRAFT_STORAGE_KEY = 'goscope-custom-draft';
 
@@ -18,6 +19,7 @@ const VIEW_ORDER = [
   { id: 'timeline', labelKey: 'viewTimeline' },
   { id: 'graph', labelKey: 'viewGraph' },
   { id: 'gc', labelKey: 'viewGC' },
+  { id: 'flamegraph', labelKey: 'viewFlame' },
   { id: 'inspector', labelKey: 'viewInspector' },
   { id: 'compare', labelKey: 'viewCompare' },
   { id: 'challenges', labelKey: 'viewChallenges' },
@@ -107,6 +109,7 @@ const els = {
   gmpRoot: document.getElementById('gmp-stage-root'),
   graphRoot: document.getElementById('graph-view-root'),
   gcRoot: document.getElementById('gc-view-root'),
+  flameRoot: document.getElementById('flamegraph-view-root'),
   inspectorRoot: document.getElementById('inspector-root'),
   compareRoot: document.getElementById('compare-view-root'),
   challengesRoot: document.getElementById('challenges-view-root'),
@@ -255,6 +258,13 @@ const graphView = new GoroutineGraphView({
   root: els.graphRoot,
   onSeek: (ns, ln) => seekTo(ns, ln),
   onFocusGoroutine: (gId) => focusGoroutine(gId),
+  showTooltip,
+  hideTooltip,
+});
+
+const flamegraphView = new FlamegraphView({
+  root: els.flameRoot,
+  onJumpLine: (ln) => editor.jumpToLine(ln),
   showTooltip,
   hideTooltip,
 });
@@ -425,6 +435,8 @@ function renderViewIfNeeded(view, forceLayout = false) {
     graphView.setTime(state.tNs);
   } else if (view === 'gc' && trace) {
     drawHeapChart(document.getElementById('gc-heap-canvas'), trace, state.tNs, (ns, ln) => seekTo(ns, ln));
+  } else if (view === 'flamegraph') {
+    flamegraphView.drawCanvas();
   } else if (view === 'compare') {
     refreshCompareView();
   } else if (view === 'challenges') {
@@ -438,6 +450,7 @@ function rerenderVisibleCanvases(forceLayout = false) {
   if (isViewVisible('gc') && state.lastResponse?.trace) {
     drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
   }
+  if (isViewVisible('flamegraph')) flamegraphView.drawCanvas();
   if (isViewVisible('compare')) refreshCompareView();
   if (forceLayout && isViewVisible('gmp')) renderViewIfNeeded('gmp', true);
   if (forceLayout && isViewVisible('challenges')) challengesView.render();
@@ -541,6 +554,7 @@ function applyTranslations() {
       els.statDur.textContent = formatMs(tr.durationNs);
       timelineView.render();
       graphView.refreshLocale();
+      flamegraphView.refreshLocale();
       inspectorView.render();
       renderGCView(els.gcRoot, tr, state.lastResponse.memSummary, state.goGC, state.tNs, (ns, ln) => seekTo(ns, ln));
       refreshCompareView();
@@ -836,6 +850,7 @@ async function runCode() {
       timelineView.setTime(state.tNs);
       graphView.setData(trace);
       graphView.setTime(state.tNs);
+      flamegraphView.setData(resp.profiles || {});
       inspectorView.setData(trace);
       renderGCView(els.gcRoot, trace, resp.memSummary, state.goGC, state.tNs, (ns, ln) => seekTo(ns, ln));
       refreshCompareView();

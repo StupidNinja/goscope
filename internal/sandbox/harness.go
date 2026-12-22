@@ -57,6 +57,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"runtime/pprof"
 	"runtime/trace"
 	"strconv"
 	"strings"
@@ -254,6 +255,15 @@ func main() {
 	samplerDone := make(chan struct{})
 	go __sandbox_mem_sampler(t0, metricSamples, stopSampler, &mu, &samples, samplerDone)
 
+	cpuPprofPath := os.Getenv("GOSCOPE_CPU_PPROF")
+	var cpuFile *os.File
+	if cpuPprofPath != "" {
+		if cf, err := os.Create(cpuPprofPath); err == nil {
+			cpuFile = cf
+			_ = pprof.StartCPUProfile(cpuFile)
+		}
+	}
+
 	var panicText string
 	func() {
 		defer func() {
@@ -301,6 +311,11 @@ func main() {
 	if traceFile != nil {
 		trace.Stop()
 		_ = traceFile.Close()
+	}
+
+	if cpuFile != nil {
+		pprof.StopCPUProfile()
+		_ = cpuFile.Close()
 	}
 
 	// Collect expensive/STW stats strictly AFTER trace.Stop().

@@ -781,6 +781,7 @@ func buildTraceData(events []parsedEvent, stats *harnessStatsFile) *TraceData {
 						tr.isMain = true
 					}
 					if strings.HasPrefix(tr.entryFunc, "runtime/trace.") ||
+						strings.HasPrefix(tr.entryFunc, "runtime/pprof.") ||
 						strings.Contains(tr.entryFunc, "traceStartReadCPU") ||
 						strings.Contains(tr.entryFunc, "traceAdvancerState") {
 						tr.isHarness = true

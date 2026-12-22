@@ -157,6 +157,15 @@ func TestAllPresetsRunAndVisualize(t *testing.T) {
 				if mainCount != 1 {
 					t.Fatalf("worker-pool expected exactly 1 goroutine named main, got %d", mainCount)
 				}
+				if resp.Profiles["exec"] == nil || resp.Profiles["exec"].ValueNs <= 0 {
+					t.Fatalf("worker-pool expected non-empty exec flamegraph profile, got %+v", resp.Profiles["exec"])
+				}
+			case "mutex-contention":
+				if resp.Profiles["sync"] == nil || resp.Profiles["sync"].ValueNs <= 0 {
+					t.Fatalf("mutex-contention expected non-empty sync blocking flamegraph profile, got %+v", resp.Profiles["sync"])
+				}
+				t.Logf("  mutex-contention sync flamegraph total=%dms root=%q children=%d",
+					resp.Profiles["sync"].ValueNs/1e6, resp.Profiles["sync"].Name, len(resp.Profiles["sync"].Children))
 			case "gc-cycles":
 				if len(resp.Trace.GCPhases) == 0 {
 					t.Fatalf("gc-cycles expected GCPhases > 0")

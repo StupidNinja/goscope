@@ -176,6 +176,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 
 	tracePath := filepath.Join(dir, "trace.out")
 	statsPath := filepath.Join(dir, "stats.json")
+	cpuPath := filepath.Join(dir, "cpu.pprof")
 	racePrefix := filepath.Join(dir, "race_report")
 
 	runCtx, runCancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
@@ -189,6 +190,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 		fmt.Sprintf("GOSCOPE_GOGC=%d", goGC),
 		"GOSCOPE_TRACE_FILE="+tracePath,
 		"GOSCOPE_STATS_FILE="+statsPath,
+		"GOSCOPE_CPU_PPROF="+cpuPath,
 	)
 	if req.Race {
 		// halt_on_error=0 lets trace.Stop() finish cleanly while writing structured race reports to disk.
@@ -271,6 +273,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 			if resp.DurationNs == 0 && traceData != nil {
 				resp.DurationNs = traceData.DurationNs
 			}
+			resp.Profiles = BuildProfiles(parseCtx, tracePath, cpuPath, traceData, dir)
 		}
 	}
 
