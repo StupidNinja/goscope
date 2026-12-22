@@ -1,0 +1,11 @@
+# Compiled binaries
+/goscope
+*.exe
+*.test
+*.out
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

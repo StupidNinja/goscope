@@ -1,0 +1,677 @@
+import { GoEditor } from './editor.js';
+import { renderGMPStage, getActiveLinesAt, formatMs } from './gmp_stage.js';
+import { TimelineView } from './timeline.js';
+import { renderGCView, drawHeapChart } from './gc_view.js';
+import { InspectorView } from './inspector.js';
+
+const state = {
+  presets: [],
+  currentPresetId: 'worker-pool',
+  goMaxProcs: 2,
+  goGC: 100,
+  running: false,
+  lastResponse: null,
+  activeView: 'gmp',
+  activeDrawerTab: 'output',
+
+  // Playback state
+  tNs: 0,
+  durationNs: 0,
+  playing: false,
+  speed: 0.25,
+  rafId: null,
+  lastFrameTs: 0,
+};
+
+const els = {
+  presetSelect: document.getElementById('preset-select'),
+  presetDesc: document.getElementById('preset-description'),
+  gmpGroup: document.getElementById('gomaxprocs-group'),
+  gogcGroup: document.getElementById('gogc-group'),
+  themeBtn: document.getElementById('theme-toggle-btn'),
+  fmtBtn: document.getElementById('fmt-btn'),
+  runBtn: document.getElementById('run-btn'),
+  runSpinner: document.getElementById('run-btn-spinner'),
+  runLabel: document.getElementById('run-btn-label'),
+
+  stdoutContainer: document.getElementById('stdout-container'),
+  escapeList: document.getElementById('escape-list'),
+  errorsList: document.getElementById('errors-list'),
+  escapeBadge: document.getElementById('escape-count-badge'),
+  errorsBadge: document.getElementById('errors-count-badge'),
+  leakBadge: document.getElementById('leak-count-badge'),
+
+  pbReset: document.getElementById('pb-reset-btn'),
+  pbPrev: document.getElementById('pb-prev-btn'),
+  pbPlay: document.getElementById('pb-play-btn'),
+  pbNext: document.getElementById('pb-next-btn'),
+  speedGroup: document.getElementById('speed-group'),
+  scrubber: document.getElementById('timeline-scrubber'),
+  scrubberMarkers: document.getElementById('scrubber-markers'),
+  timeReadout: document.getElementById('time-readout'),
+  caption: document.getElementById('playback-caption'),
+  captionPill: document.getElementById('caption-status-pill'),
+
+  statG: document.getElementById('stat-g-count'),
+  statGC: document.getElementById('stat-gc-count'),
+  statDur: document.getElementById('stat-dur'),
+
+  gmpRoot: document.getElementById('gmp-stage-root'),
+  gcRoot: document.getElementById('gc-view-root'),
+  inspectorRoot: document.getElementById('inspector-root'),
+
+  tlZoomOut: document.getElementById('tl-zoom-out'),
+  tlZoomIn: document.getElementById('tl-zoom-in'),
+  tlZoomFit: document.getElementById('tl-zoom-fit'),
+  tlZoomLabel: document.getElementById('tl-zoom-label'),
+  tlShowSystem: document.getElementById('tl-show-system'),
+  tlShowEdges: document.getElementById('tl-show-edges'),
+
+  tooltip: document.getElementById('tooltip'),
+  toast: document.getElementById('toast'),
+
+  paneLeft: document.getElementById('pane-left'),
+  workspace: document.getElementById('workspace'),
+  splitterV: document.getElementById('splitter-v'),
+  splitterH: document.getElementById('splitter-h'),
+  leftDrawer: document.getElementById('left-drawer'),
+};
+
+function escapeHtml(s) {
+  return String(s ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+function showTooltip(x, y, html) {
+  els.tooltip.innerHTML = html;
+  els.tooltip.classList.add('visible');
+  const pad = 12;
+  let left = x + pad;
+  let top = y + pad;
+  const r = els.tooltip.getBoundingClientRect();
+  if (left + r.width > window.innerWidth - 8) left = Math.max(8, x - r.width - pad);
+  if (top + r.height > window.innerHeight - 8) top = Math.max(8, y - r.height - pad);
+  els.tooltip.style.left = `${left}px`;
+  els.tooltip.style.top = `${top}px`;
+}
+
+function hideTooltip() {
+  els.tooltip.classList.remove('visible');
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  els.toast.textContent = msg;
+  els.toast.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.remove('visible'), 2600);
+}
+
+// Theme
+function initTheme() {
+  const saved = localStorage.getItem('goscope-theme');
+  if (saved === 'dark') {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    els.themeBtn.textContent = '☾';
+  }
+  els.themeBtn.addEventListener('click', () => {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    if (isDark) {
+      document.documentElement.removeAttribute('data-theme');
+      els.themeBtn.textContent = '☀';
+      localStorage.setItem('goscope-theme', 'light');
+    } else {
+      document.documentElement.setAttribute('data-theme', 'dark');
+      els.themeBtn.textContent = '☾';
+      localStorage.setItem('goscope-theme', 'dark');
+    }
+    timelineView.render();
+    if (state.lastResponse?.trace) {
+      drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
+    }
+  });
+}
+
+// Editor
+const editor = new GoEditor({
+  textarea: document.getElementById('code-editor'),
+  pre: document.getElementById('editor-pre'),
+  gutter: document.getElementById('editor-gutter'),
+  highlights: document.getElementById('editor-highlights'),
+  onRun: () => runCode(),
+  showTooltip,
+  hideTooltip,
+});
+
+// Views
+const timelineView = new TimelineView({
+  wrap: document.getElementById('timeline-canvas-wrap'),
+  canvas: document.getElementById('timeline-canvas'),
+  zoomLabel: els.tlZoomLabel,
+  onSeek: (ns, ln) => seekTo(ns, ln),
+  showTooltip,
+  hideTooltip,
+});
+
+const inspectorView = new InspectorView({
+  root: els.inspectorRoot,
+  onSeek: (ns, ln) => seekTo(ns, ln),
+});
+
+function setSegmentedActive(groupEl, attr, value) {
+  groupEl.querySelectorAll('.seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', String(btn.dataset[attr]) === String(value));
+  });
+}
+
+function switchDrawerTab(tab) {
+  state.activeDrawerTab = tab;
+  document.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
+    const active = btn.dataset.drawerTab === tab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  document.getElementById('drawer-body-output').hidden = tab !== 'output';
+  document.getElementById('drawer-body-escape').hidden = tab !== 'escape';
+  document.getElementById('drawer-body-errors').hidden = tab !== 'errors';
+}
+
+function switchView(view) {
+  state.activeView = view;
+  document.querySelectorAll('[data-view]').forEach((btn) => {
+    const active = btn.dataset.view === view;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  document.querySelectorAll('.view-panel').forEach((p) => {
+    p.classList.toggle('active', p.id === `view-${view}`);
+  });
+  const vc = document.getElementById('view-container');
+  if (vc) vc.scrollTop = 0;
+
+  if (view === 'timeline') {
+    requestAnimationFrame(() => timelineView.setTime(state.tNs));
+  } else if (view === 'gc' && state.lastResponse?.trace) {
+    requestAnimationFrame(() => drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln)));
+  } else if (view === 'gmp') {
+    renderAtCurrentTime();
+  }
+}
+
+function renderScrubberMarkers(trace) {
+  if (!trace || !trace.durationNs) {
+    els.scrubberMarkers.innerHTML = '';
+    return;
+  }
+  const dur = trace.durationNs;
+  const parts = [];
+  for (const ph of trace.gcPhases || []) {
+    const left = (ph.startNs / dur) * 100;
+    const width = Math.max(0.3, ((ph.endNs - ph.startNs) / dur) * 100);
+    if (ph.kind === 'mark') {
+      parts.push(`<div class="scrubber-mark-band" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></div>`);
+    } else if (ph.kind === 'stw') {
+      parts.push(`<div class="scrubber-stw-tick" style="left:${left.toFixed(2)}%"></div>`);
+    }
+  }
+  els.scrubberMarkers.innerHTML = parts.join('');
+}
+
+function findLatestEventAt(trace, tNs) {
+  const events = trace?.events || [];
+  if (events.length === 0) return null;
+  let lo = 0;
+  let hi = events.length - 1;
+  let ans = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (events[mid].timeNs <= tNs) {
+      ans = events[mid];
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return ans;
+}
+
+function renderAtCurrentTime() {
+  const resp = state.lastResponse;
+  const trace = resp?.trace;
+  if (!trace) return;
+
+  const dur = Math.max(1, trace.durationNs || 1);
+  els.scrubber.value = String(Math.round((state.tNs / dur) * 1000));
+  els.timeReadout.textContent = `${formatMs(state.tNs)} / ${formatMs(dur)}`;
+
+  const ev = findLatestEventAt(trace, state.tNs);
+  if (ev) {
+    els.caption.textContent = `${formatMs(ev.timeNs)} · ${ev.title}${ev.detail ? ' — ' + ev.detail : ''}`;
+  } else {
+    els.caption.textContent = 'Начало трассировки программы';
+  }
+
+  const inSTW = (trace.gcPhases || []).some((p) => p.kind === 'stw' && state.tNs >= p.startNs && state.tNs <= p.endNs);
+  const inMark = (trace.gcPhases || []).some((p) => p.kind === 'mark' && state.tNs >= p.startNs && state.tNs <= p.endNs);
+  if (inSTW) {
+    els.captionPill.textContent = 'STW пауза';
+    els.captionPill.className = 'caption-pill alert';
+  } else if (inMark) {
+    els.captionPill.textContent = 'GC Mark';
+    els.captionPill.className = 'caption-pill';
+  } else {
+    els.captionPill.textContent = state.playing ? 'Воспроизведение' : 'Пауза';
+    els.captionPill.className = 'caption-pill';
+  }
+
+  // Highlight active user code lines
+  const lines = getActiveLinesAt(trace, state.tNs);
+  editor.setActiveLines(lines);
+
+  if (state.activeView === 'gmp') {
+    renderGMPStage(els.gmpRoot, trace, state.tNs, resp.memSummary, {
+      onSeek: (ns, ln) => seekTo(ns, ln),
+      onJumpLine: (ln) => editor.jumpToLine(ln),
+      onSwitchView: (v) => switchView(v),
+    });
+  } else if (state.activeView === 'timeline') {
+    timelineView.setTime(state.tNs);
+  } else if (state.activeView === 'gc') {
+    drawHeapChart(document.getElementById('gc-heap-canvas'), trace, state.tNs, (ns, ln) => seekTo(ns, ln));
+  }
+}
+
+function seekTo(ns, jumpLine = 0) {
+  pause();
+  state.tNs = Math.max(0, Math.min(state.durationNs, ns));
+  renderAtCurrentTime();
+  if (jumpLine > 0) {
+    editor.jumpToLine(jumpLine);
+  }
+}
+
+function play() {
+  if (!state.lastResponse?.trace || state.playing) return;
+  if (state.tNs >= state.durationNs) {
+    state.tNs = 0;
+  }
+  state.playing = true;
+  els.pbPlay.textContent = '❚❚ Пауза';
+  state.lastFrameTs = performance.now();
+
+  const step = (now) => {
+    if (!state.playing) return;
+    const dtMs = Math.min(50, now - state.lastFrameTs);
+    state.lastFrameTs = now;
+    // Normalized playback: 1× plays entire trace in ~4 seconds for comfortable learning.
+    const simRateNsPerMs = Math.max(1, state.durationNs / 4000);
+    state.tNs += dtMs * simRateNsPerMs * state.speed;
+    if (state.tNs >= state.durationNs) {
+      state.tNs = state.durationNs;
+      renderAtCurrentTime();
+      pause();
+      return;
+    }
+    renderAtCurrentTime();
+    state.rafId = requestAnimationFrame(step);
+  };
+  state.rafId = requestAnimationFrame(step);
+}
+
+function pause() {
+  state.playing = false;
+  els.pbPlay.textContent = '▶ Пуск';
+  if (state.rafId) {
+    cancelAnimationFrame(state.rafId);
+    state.rafId = null;
+  }
+  if (state.lastResponse?.trace) {
+    els.captionPill.textContent = 'Пауза';
+  }
+}
+
+function stepEvent(delta) {
+  const events = state.lastResponse?.trace?.events || [];
+  if (events.length === 0) return;
+  pause();
+  if (delta > 0) {
+    const next = events.find((e) => e.timeNs > state.tNs + 100);
+    if (next) seekTo(next.timeNs, next.file === 'main.go' ? next.line : 0);
+    else seekTo(state.durationNs, 0);
+  } else {
+    let prev = null;
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i].timeNs < state.tNs - 100) {
+        prev = events[i];
+        break;
+      }
+    }
+    if (prev) seekTo(prev.timeNs, prev.file === 'main.go' ? prev.line : 0);
+    else seekTo(0, 0);
+  }
+}
+
+function renderDrawer(resp) {
+  // Output tab
+  let outHtml = '';
+  if (resp.stdout) {
+    outHtml += `<pre class="console-output">${escapeHtml(resp.stdout)}</pre>`;
+  } else if (resp.ok) {
+    outHtml += `<div class="console-empty">Программа завершилась без вывода в stdout.</div>`;
+  }
+  if (resp.panic) {
+    outHtml += `<div class="console-stderr">${escapeHtml(resp.panic)}</div>`;
+  } else if (resp.stderr) {
+    outHtml += `<div class="console-stderr">${escapeHtml(resp.stderr)}</div>`;
+  }
+  if (resp.runtimeError) {
+    outHtml += `<div class="console-stderr">${escapeHtml(resp.runtimeError)}</div>`;
+  }
+  els.stdoutContainer.innerHTML = outHtml || `<div class="console-empty">Нет вывода.</div>`;
+
+  // Escape notes tab
+  const notes = resp.escapeNotes || [];
+  els.escapeBadge.textContent = String(notes.length);
+  if (notes.length === 0) {
+    els.escapeList.innerHTML = `<div class="console-empty">Компилятор не выдал заметок escape analysis для этого кода.</div>`;
+  } else {
+    els.escapeList.innerHTML = notes.map((n) => `
+      <div class="escape-item" data-jump-line="${n.line}">
+        <span class="esc-tag ${n.kind}">${n.kind === 'heap' ? 'heap' : n.kind === 'stack' ? 'stack' : 'inline'}</span>
+        <div class="esc-content">
+          <div><span class="esc-line-ref">стр. ${n.line}:${n.col}</span><span class="esc-raw">${escapeHtml(n.raw)}</span></div>
+          <div class="esc-expl">${escapeHtml(n.explanationRu)}</div>
+        </div>
+      </div>
+    `).join('');
+    els.escapeList.querySelectorAll('[data-jump-line]').forEach((el) => {
+      el.addEventListener('click', () => editor.jumpToLine(Number(el.dataset.jumpLine)));
+    });
+  }
+
+  // Errors tab
+  const errs = resp.compileErrors || [];
+  const errCount = errs.length > 0 ? errs.length : (resp.compileError || resp.runtimeError || resp.panic ? 1 : 0);
+  els.errorsBadge.textContent = String(errCount);
+  els.errorsBadge.className = errCount > 0 ? 'badge-count warn' : 'badge-count';
+
+  if (errCount === 0) {
+    els.errorsList.innerHTML = `<div class="console-empty">Ошибок компиляции и выполнения нет.</div>`;
+  } else if (errs.length > 0) {
+    els.errorsList.innerHTML = errs.map((err) => `
+      <div class="error-item" data-jump-line="${err.line}">
+        <span class="esc-tag error">ERR</span>
+        <div class="esc-content">
+          <div><span class="esc-line-ref">стр. ${err.line}:${err.col}</span><span class="esc-raw">${escapeHtml(err.message)}</span></div>
+        </div>
+      </div>
+    `).join('');
+    els.errorsList.querySelectorAll('[data-jump-line]').forEach((el) => {
+      el.addEventListener('click', () => editor.jumpToLine(Number(el.dataset.jumpLine)));
+    });
+  } else {
+    const raw = resp.compileError || resp.runtimeError || resp.panic;
+    els.errorsList.innerHTML = `<div class="console-stderr">${escapeHtml(raw)}</div>`;
+  }
+
+  if (resp.compileError) {
+    switchDrawerTab('errors');
+  } else if (state.activeDrawerTab === 'errors') {
+    switchDrawerTab('output');
+  }
+}
+
+async function runCode() {
+  if (state.running) return;
+  pause();
+  state.running = true;
+  els.runBtn.disabled = true;
+  els.runSpinner.hidden = false;
+  els.runLabel.textContent = 'Запуск…';
+  els.captionPill.textContent = 'Компиляция…';
+
+  try {
+    const res = await fetch('/api/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: editor.getValue(),
+        goMaxProcs: state.goMaxProcs,
+        goGC: state.goGC,
+        timeoutMs: 5000,
+      }),
+    });
+    const resp = await res.json();
+    state.lastResponse = resp;
+
+    editor.setDiagnostics(resp.escapeNotes || [], resp.compileErrors || []);
+    renderDrawer(resp);
+
+    const trace = resp.trace;
+    if (trace) {
+      state.durationNs = Math.max(1, trace.durationNs || 1);
+      // Land at a compelling initial moment (~18% in) so user immediately sees running G's & activity.
+      state.tNs = Math.round(state.durationNs * 0.18);
+
+      const userGs = (trace.goroutines || []).filter((g) => !g.isSystem);
+      const leakedCount = userGs.filter((g) => g.leaked).length;
+
+      els.statG.textContent = String(userGs.length);
+      els.statGC.textContent = String(resp.memSummary?.numGC ?? (trace.gcCycles?.length || 0));
+      els.statDur.textContent = formatMs(trace.durationNs);
+
+      if (leakedCount > 0) {
+        els.leakBadge.hidden = false;
+        els.leakBadge.textContent = `${leakedCount} ⚠`;
+        els.leakBadge.className = 'badge-count warn';
+      } else {
+        els.leakBadge.hidden = true;
+      }
+
+      renderScrubberMarkers(trace);
+      timelineView.setData(trace);
+      timelineView.setTime(state.tNs);
+      inspectorView.setData(trace);
+      renderGCView(els.gcRoot, trace, resp.memSummary, state.goGC, state.tNs, (ns, ln) => seekTo(ns, ln));
+      renderAtCurrentTime();
+    } else {
+      state.durationNs = 0;
+      state.tNs = 0;
+      els.caption.textContent = resp.compileError ? 'Исправьте ошибки компиляции и нажмите «Запустить».' : 'Трассировка недоступна.';
+      els.captionPill.textContent = 'Ошибка';
+      els.captionPill.className = 'caption-pill alert';
+    }
+  } catch (err) {
+    showToast(`Ошибка сети: ${err.message}`);
+    els.captionPill.textContent = 'Ошибка сети';
+  } finally {
+    state.running = false;
+    els.runBtn.disabled = false;
+    els.runSpinner.hidden = true;
+    els.runLabel.textContent = 'Запустить';
+  }
+}
+
+async function formatCode() {
+  try {
+    const res = await fetch('/api/fmt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: editor.getValue() }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      editor.setValue(data.code);
+      showToast('Код отформатирован (gofmt)');
+    } else {
+      showToast(`gofmt: ${data.error}`);
+    }
+  } catch (err) {
+    showToast(`Ошибка форматирования: ${err.message}`);
+  }
+}
+
+function selectPreset(id, autoRun = false) {
+  const preset = state.presets.find((p) => p.id === id);
+  if (!preset) return;
+  state.currentPresetId = id;
+  els.presetSelect.value = id;
+  els.presetDesc.textContent = preset.description;
+  editor.setValue(preset.code);
+  editor.setDiagnostics([], []);
+  editor.setActiveLines([]);
+
+  state.goMaxProcs = preset.goMaxProcs || 2;
+  state.goGC = preset.goGC ?? 100;
+  setSegmentedActive(els.gmpGroup, 'value', state.goMaxProcs);
+  setSegmentedActive(els.gogcGroup, 'value', state.goGC);
+
+  if (autoRun) {
+    runCode();
+  }
+}
+
+function initSplitters() {
+  // Vertical splitter (left / right)
+  let draggingV = false;
+  els.splitterV.addEventListener('mousedown', (e) => {
+    draggingV = true;
+    els.splitterV.classList.add('dragging');
+    e.preventDefault();
+  });
+
+  // Horizontal splitter (editor / drawer)
+  let draggingH = false;
+  els.splitterH.addEventListener('mousedown', (e) => {
+    draggingH = true;
+    els.splitterH.classList.add('dragging');
+    e.preventDefault();
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (draggingV) {
+      const rect = els.workspace.getBoundingClientRect();
+      const pct = Math.max(26, Math.min(68, ((e.clientX - rect.left) / rect.width) * 100));
+      els.paneLeft.style.width = `${pct}%`;
+      if (state.activeView === 'timeline') timelineView.render();
+      if (state.activeView === 'gc' && state.lastResponse?.trace) {
+        drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
+      }
+    }
+    if (draggingH) {
+      const rect = els.paneLeft.getBoundingClientRect();
+      const h = Math.max(110, Math.min(rect.height * 0.58, rect.bottom - e.clientY));
+      els.leftDrawer.style.height = `${h}px`;
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (draggingV) {
+      draggingV = false;
+      els.splitterV.classList.remove('dragging');
+    }
+    if (draggingH) {
+      draggingH = false;
+      els.splitterH.classList.remove('dragging');
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (state.activeView === 'timeline') timelineView.render();
+    if (state.activeView === 'gc' && state.lastResponse?.trace) {
+      drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
+    }
+  });
+}
+
+function bindControls() {
+  els.presetSelect.addEventListener('change', () => {
+    selectPreset(els.presetSelect.value, true);
+  });
+
+  els.gmpGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-value]');
+    if (!btn) return;
+    state.goMaxProcs = Number(btn.dataset.value);
+    setSegmentedActive(els.gmpGroup, 'value', state.goMaxProcs);
+  });
+
+  els.gogcGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-value]');
+    if (!btn) return;
+    state.goGC = Number(btn.dataset.value);
+    setSegmentedActive(els.gogcGroup, 'value', state.goGC);
+  });
+
+  els.runBtn.addEventListener('click', () => runCode());
+  els.fmtBtn.addEventListener('click', () => formatCode());
+
+  document.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchDrawerTab(btn.dataset.drawerTab));
+  });
+
+  document.querySelectorAll('[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+
+  els.pbPlay.addEventListener('click', () => (state.playing ? pause() : play()));
+  els.pbReset.addEventListener('click', () => seekTo(0, 0));
+  els.pbPrev.addEventListener('click', () => stepEvent(-1));
+  els.pbNext.addEventListener('click', () => stepEvent(1));
+
+  els.speedGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-speed]');
+    if (!btn) return;
+    state.speed = Number(btn.dataset.speed);
+    setSegmentedActive(els.speedGroup, 'speed', state.speed);
+  });
+
+  els.scrubber.addEventListener('input', () => {
+    if (!state.lastResponse?.trace) return;
+    pause();
+    const frac = Number(els.scrubber.value) / 1000;
+    state.tNs = frac * state.durationNs;
+    renderAtCurrentTime();
+  });
+
+  els.tlZoomIn.addEventListener('click', () => timelineView.setZoom(timelineView.zoom * 1.4));
+  els.tlZoomOut.addEventListener('click', () => timelineView.setZoom(timelineView.zoom / 1.4));
+  els.tlZoomFit.addEventListener('click', () => timelineView.setZoom(1));
+  els.tlShowSystem.addEventListener('change', () => timelineView.setShowSystem(els.tlShowSystem.checked));
+  els.tlShowEdges.addEventListener('change', () => timelineView.setShowEdges(els.tlShowEdges.checked));
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      state.playing ? pause() : play();
+    } else if (e.key === 'ArrowRight') {
+      stepEvent(1);
+    } else if (e.key === 'ArrowLeft') {
+      stepEvent(-1);
+    }
+  });
+}
+
+async function boot() {
+  initTheme();
+  bindControls();
+  initSplitters();
+
+  try {
+    const res = await fetch('/api/presets');
+    state.presets = await res.json();
+    els.presetSelect.innerHTML = state.presets
+      .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`)
+      .join('');
+    if (state.presets.length > 0) {
+      selectPreset(state.presets[0].id, true);
+    }
+  } catch (err) {
+    showToast(`Не удалось загрузить примеры: ${err.message}`);
+  }
+}
+
+boot();

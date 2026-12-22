@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GoScope — Песочница Go и визуализатор рантайма</title>
+  <meta name="description" content="Интерактивная веб-песочница Go для запуска кода и наглядной визуализации горутин, планировщика G-M-P, каналов, мьютексов, анализа побега (Escape Analysis) и сборщика мусора (GC)." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23007A6E'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-weight='700' font-size='15' fill='white'%3Ego%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Command Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">go</div>
+          <div>
+            <h1>GoScope</h1>
+            <div class="brand-sub">Песочница Go · рантайм вживую</div>
+          </div>
+        </div>
+        <div class="topbar-divider" aria-hidden="true"></div>
+        <div class="control-group">
+          <label class="control-label" for="preset-select">Пример</label>
+          <select id="preset-select" class="select-control" aria-label="Выберите учебный пример Go"></select>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="control-group" role="group" aria-label="GOMAXPROCS">
+          <span class="control-label">GOMAXPROCS</span>
+          <div class="segmented" id="gomaxprocs-group">
+            <button type="button" class="seg-btn" id="gmp-1" data-value="1">1</button>
+            <button type="button" class="seg-btn active" id="gmp-2" data-value="2">2</button>
+            <button type="button" class="seg-btn" id="gmp-4" data-value="4">4</button>
+          </div>
+        </div>
+
+        <div class="control-group" role="group" aria-label="GOGC">
+          <span class="control-label">GOGC</span>
+          <div class="segmented" id="gogc-group">
+            <button type="button" class="seg-btn" id="gogc-20" data-value="20">20%</button>
+            <button type="button" class="seg-btn" id="gogc-50" data-value="50">50%</button>
+            <button type="button" class="seg-btn active" id="gogc-100" data-value="100">100%</button>
+            <button type="button" class="seg-btn" id="gogc-200" data-value="200">200%</button>
+            <button type="button" class="seg-btn" id="gogc-off" data-value="-1">off</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button type="button" class="btn btn-icon" id="theme-toggle-btn" title="Переключить тему оформления" aria-label="Переключить тему">☀</button>
+        <button type="button" class="btn" id="fmt-btn" title="Отформатировать код (gofmt)">Форматировать</button>
+        <button type="button" class="btn btn-primary" id="run-btn" title="Скомпилировать и трассировать (Ctrl+Enter)">
+          <span id="run-btn-spinner" class="spinner" hidden></span>
+          <span id="run-btn-label">Запустить</span>
+          <span class="kbd-hint">Ctrl+↵</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace" id="workspace">
+      <!-- Left Pane: Editor + Output Drawer -->
+      <section class="pane-left" id="pane-left" aria-label="Редактор Go и вывод">
+        <div class="editor-header">
+          <div class="file-tab">
+            <span class="file-dot" aria-hidden="true"></span>
+            <span>main.go</span>
+          </div>
+          <div class="preset-meta-text" id="preset-description">Выберите пример или напишите свой код</div>
+        </div>
+
+        <div class="editor-shell" id="editor-shell">
+          <div class="editor-gutter" id="editor-gutter" aria-hidden="true"></div>
+          <div class="editor-code-area" id="editor-code-area">
+            <div class="editor-highlights" id="editor-highlights" aria-hidden="true"></div>
+            <pre class="editor-pre" id="editor-pre" aria-hidden="true"></pre>
+            <textarea
+              id="code-editor"
+              class="editor-textarea"
+              spellcheck="false"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              aria-label="Редактор исходного кода Go"
+            ></textarea>
+          </div>
+        </div>
+
+        <div class="splitter-h" id="splitter-h" role="separator" aria-orientation="horizontal" aria-label="Изменить высоту панели вывода"></div>
+
+        <div class="drawer" id="left-drawer">
+          <div class="tab-bar" role="tablist" aria-label="Результаты выполнения">
+            <button type="button" class="tab-btn active" role="tab" id="drawer-tab-output" data-drawer-tab="output" aria-selected="true">
+              Вывод
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="drawer-tab-escape" data-drawer-tab="escape" aria-selected="false">
+              Анализ побега <span class="badge-count teal" id="escape-count-badge">0</span>
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="drawer-tab-errors" data-drawer-tab="errors" aria-selected="false">
+              Ошибки <span class="badge-count" id="errors-count-badge">0</span>
+            </button>
+          </div>
+          <div class="drawer-body" id="drawer-body-output">
+            <div id="stdout-container" class="console-empty">Запустите программу, чтобы увидеть вывод stdout/stderr.</div>
+          </div>
+          <div class="drawer-body" id="drawer-body-escape" hidden>
+            <div id="escape-list" class="escape-list"></div>
+          </div>
+          <div class="drawer-body" id="drawer-body-errors" hidden>
+            <div id="errors-list" class="error-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="splitter-v" id="splitter-v" role="separator" aria-orientation="vertical" aria-label="Изменить ширину панелей"></div>
+
+      <!-- Right Pane: Playback + Visualizers -->
+      <section class="pane-right" id="pane-right" aria-label="Визуализация рантайма Go">
+        <!-- Pinned Playback & Scrubber Bar -->
+        <div class="playback-bar">
+          <div class="playback-row">
+            <div class="control-group">
+              <button type="button" class="btn btn-sm btn-icon" id="pb-reset-btn" title="В начало" aria-label="В начало">⏮</button>
+              <button type="button" class="btn btn-sm btn-icon" id="pb-prev-btn" title="Предыдущее событие" aria-label="Предыдущее событие">◀</button>
+              <button type="button" class="btn btn-sm btn-primary" id="pb-play-btn" title="Воспроизвести / Пауза (Пробел)" aria-label="Воспроизвести или поставить на паузу">▶ Пуск</button>
+              <button type="button" class="btn btn-sm btn-icon" id="pb-next-btn" title="Следующее событие" aria-label="Следующее событие">▶</button>
+            </div>
+
+            <div class="segmented" id="speed-group" aria-label="Скорость воспроизведения">
+              <button type="button" class="seg-btn" id="spd-01" data-speed="0.1">0.1×</button>
+              <button type="button" class="seg-btn active" id="spd-025" data-speed="0.25">0.25×</button>
+              <button type="button" class="seg-btn" id="spd-05" data-speed="0.5">0.5×</button>
+              <button type="button" class="seg-btn" id="spd-1" data-speed="1">1×</button>
+            </div>
+
+            <div class="scrubber-wrap">
+              <div class="scrubber-markers" id="scrubber-markers" aria-hidden="true"></div>
+              <input
+                type="range"
+                id="timeline-scrubber"
+                class="scrubber-range"
+                min="0"
+                max="1000"
+                value="0"
+                step="1"
+                aria-label="Позиция времени трассировки"
+              />
+            </div>
+
+            <div class="time-readout" id="time-readout">0.00 / 0.00 мс</div>
+          </div>
+
+          <div class="playback-caption">
+            <span class="caption-text" id="playback-caption">Нажмите «Запустить», чтобы записать реальную трассировку Go 1.24</span>
+            <span class="caption-pill" id="caption-status-pill">Ожидание</span>
+          </div>
+        </div>
+
+        <!-- View Switcher -->
+        <div class="view-tabs-bar">
+          <nav class="view-tabs" role="tablist" aria-label="Режимы визуализации">
+            <button type="button" class="tab-btn active" role="tab" id="view-tab-gmp" data-view="gmp" aria-selected="true">
+              Сцена G-M-P и GC
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="view-tab-timeline" data-view="timeline" aria-selected="false">
+              Таймлайн (Gantt)
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="view-tab-gc" data-view="gc" aria-selected="false">
+              Память и GC
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="view-tab-inspector" data-view="inspector" aria-selected="false">
+              Горутины и события <span class="badge-count" id="leak-count-badge" hidden>0</span>
+            </button>
+          </nav>
+
+          <div class="run-stats-strip" id="run-stats-strip">
+            <span>G: <b id="stat-g-count">0</b></span>
+            <span>GC: <b id="stat-gc-count">0</b></span>
+            <span>Δ: <b id="stat-dur">0 мс</b></span>
+          </div>
+        </div>
+
+        <!-- Active View Panels -->
+        <div class="view-container" id="view-container">
+          <!-- 1. G-M-P & GC Stage -->
+          <div class="view-panel active" id="view-gmp" role="tabpanel" aria-labelledby="view-tab-gmp">
+            <div id="gmp-stage-root">
+              <div class="empty-state">Загрузка сцены планировщика G-M-P…</div>
+            </div>
+          </div>
+
+          <!-- 2. Gantt Timeline -->
+          <div class="view-panel" id="view-timeline" role="tabpanel" aria-labelledby="view-tab-timeline">
+            <div class="timeline-toolbar">
+              <div class="toolbar-inline">
+                <span class="control-label">Масштаб</span>
+                <button type="button" class="btn btn-sm" id="tl-zoom-out">−</button>
+                <span class="mono tabular" id="tl-zoom-label">1.0×</span>
+                <button type="button" class="btn btn-sm" id="tl-zoom-in">+</button>
+                <button type="button" class="btn btn-sm" id="tl-zoom-fit">Весь интервал</button>
+              </div>
+              <div class="toolbar-inline">
+                <label class="check-label">
+                  <input type="checkbox" id="tl-show-system" />
+                  Показать системные
+                </label>
+                <label class="check-label">
+                  <input type="checkbox" id="tl-show-edges" checked />
+                  Стрелки spawn/unblock
+                </label>
+              </div>
+            </div>
+            <div class="timeline-canvas-wrap" id="timeline-canvas-wrap">
+              <canvas id="timeline-canvas"></canvas>
+            </div>
+            <div class="stage-legend">
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-running)"></span>Running</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-runnable)"></span>Runnable</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-chan)"></span>Wait: канал/select</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-mutex)"></span>Wait: Mutex/WG</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-sleep)"></span>Wait: sleep/прочее</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-assist)"></span>GC Mark Assist</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-stw)"></span>STW пауза</span>
+            </div>
+          </div>
+
+          <!-- 3. Memory & GC -->
+          <div class="view-panel" id="view-gc" role="tabpanel" aria-labelledby="view-tab-gc">
+            <div id="gc-view-root">
+              <div class="empty-state">Запустите программу, чтобы увидеть графики кучи и циклов сборки мусора.</div>
+            </div>
+          </div>
+
+          <!-- 4. Goroutines & Events Inspector -->
+          <div class="view-panel" id="view-inspector" role="tabpanel" aria-labelledby="view-tab-inspector">
+            <div id="inspector-root">
+              <div class="empty-state">Запустите программу, чтобы увидеть статистику горутин и журнал событий.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="tooltip" class="tooltip" role="tooltip"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
