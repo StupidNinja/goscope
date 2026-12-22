@@ -1,30 +1,32 @@
-# GoScope — Песочница Go и визуализатор рантайма
+# GoScope — Interactive Go Sandbox & Runtime Visualizer
 
-Интерактивный веб-сервис для практики Go и наглядного изучения работы рантайма: планировщика **G-M-P**, горутин, каналов, мьютексов, анализа побега (**Escape Analysis**) и сборщика мусора (**GC**).
+An interactive web sandbox for learning Go and visualizing how the **real Go 1.24 runtime** executes your code under the hood: the **G-M-P scheduler**, goroutines, channels, mutexes, **Escape Analysis**, and the **Garbage Collector (GC)**.
 
-Построен полностью на **стандартной библиотеке Go 1.24** (ноль внешних зависимостей) и чистом HTML/CSS/JS.
+Built with **zero external dependencies** — pure Go standard library on the backend and vanilla HTML/CSS/ES modules on the frontend.
 
-## Возможности
+![GoScope Feature Overview](docs/goscope-overview.png)
 
-- **Реальная трассировка Go**: каждый запуск компилируется и выполняется с записью `runtime/trace`, STW-free метрик `runtime/metrics` и флагами компилятора `-gcflags="-m"`.
-- **Сцена G-M-P и GC**: живое состояние логических процессоров `P0..Pn`, потоков ОС `M#`, очереди `Runnable`, групп ожиданий (`chan`/`select`, `Mutex`/`WaitGroup`, `Sleep`), шкалы `Heap Live` vs `GC Goal`, трёх фаз GC и ленты переходов `spawn` / `unblock`.
-- **Таймлайн (Gantt)**: масштабируемый `<canvas>`-таймлайн с дорожками GC, `P0..Pn`, горутин (с переключателем системных), стрелками `spawn`/`unblock` и булавками вывода `stdout`/`stderr`.
-- **Память и GC**: график `Heap Live` против `GC Goal` с зонами `Concurrent Mark` и отметками `STW`, распределение CPU (`User` / `GC Mark` / `Mark Assist` / `STW Pause`) и таблица циклов сборки мусора.
-- **Горутины, события и детектор утечек**: сводная таблица по каждой горутине (автоматически отмечает незавершённые пользовательские горутины бейджем *«Возможная утечка!»*) и фильтруемый журнал событий с переходом к строке кода.
-- **Анализ побега (Escape Analysis)**: цветные индикаторы `heap` / `stack` / `inline` прямо на полях редактора и список заметок компилятора с пояснениями на русском.
-- **Управление параметрами рантайма**: переключение `GOMAXPROCS` (`1`, `2`, `4`) и `GOGC` (`20%`, `50%`, `100%`, `200%`, `off`), `gofmt`, светлая и тёмная темы.
-- **7 встроенных учебных примеров**:
-  1. Пул воркеров и каналы
-  2. Сборщик мусора (GC) и рост кучи
-  3. Планировщик G-M-P (CPU vs Sleep)
-  4. Мьютекс (`sync.Mutex`) и `WaitGroup`
-  5. `select`, таймеры и отмена (`context`)
-  6. Стек против Кучи (Escape Analysis)
-  7. Конвейер каналов и утечка горутины
+## Features
 
-## Быстрый старт
+- **Real Go Execution Tracing**: Every run compiles and executes real Go 1.24 code with `runtime/trace`, STW-free `runtime/metrics` sampling, and `-gcflags="-m"` compiler diagnostics.
+- **Live G-M-P Scheduler & GC Stage**: Watch logical processors (`P0..Pn`), OS threads (`M#`), the `Runnable` queue, wait pools (`chan`/`select`, `Mutex`/`WaitGroup`, `Sleep`), `Heap Live` vs `GC Goal`, the 3 GC phases, and recent `spawn`/`unblock` handoffs at any timestamp.
+- **Gantt Timeline**: Zoomable HiDPI `<canvas>` timeline displaying GC phases, processor tracks, goroutine swimlanes (with a system-goroutines toggle), causal `spawn`/`unblock` arrows, and `stdout`/`stderr` log pins.
+- **Memory & GC View**: `Heap Live` vs `GC Goal` sawtooth chart with `Concurrent Mark` bands and `STW` spikes, User vs GC CPU split bar, and a clickable GC cycles table.
+- **Goroutine Leak Detector & Event Log**: Per-goroutine timing breakdown (`Exec`, `Runnable`, `Wait`, `GC Assist`) that automatically flags unexited blocked user goroutines, paired with a filterable runtime event log that jumps straight to source lines.
+- **Inline Escape Analysis**: Color-coded `heap`, `stack`, and `inline` gutter dots right next to your code plus a dedicated diagnostics drawer.
+- **Runtime Tuning Controls**: Toggle `GOMAXPROCS` (`1`, `2`, `4`) and `GOGC` (`20%`, `50%`, `100%`, `200%`, `off`), format with `gofmt`, and switch between Light and Dark themes.
+- **7 Built-in Learning Presets**:
+  1. Worker Pool & Channels
+  2. Garbage Collector (GC) & Heap Growth
+  3. G-M-P Scheduler (CPU vs Sleep)
+  4. `sync.Mutex` Contention & `WaitGroup`
+  5. `select`, Timers & Context Cancellation
+  6. Stack vs Heap (Escape Analysis)
+  7. Channel Pipeline & Goroutine Leak
 
-Требуется **Go 1.24+**.
+## Quick Start
+
+Requires **Go 1.24+**.
 
 ```bash
 git clone https://github.com/StupidNinja/goscope.git
@@ -32,25 +34,25 @@ cd goscope
 go run .
 ```
 
-Откройте в браузере `http://localhost:8080` (порт можно изменить через переменную окружения `PORT`).
+Open `http://localhost:8080` in your browser (set the `PORT` environment variable to change the listening port).
 
-### Запуск тестов
+### Run Tests
 
 ```bash
 go test -v ./...
 ```
 
-## Архитектура
+## Architecture
 
-- `main.go` — HTTP-сервер и REST API (`/api/health`, `/api/presets`, `/api/fmt`, `/api/run`).
-- `internal/sandbox/harness.go` — подмена `func main()` без сдвига номеров строк, сбор `runtime/trace` и STW-free `runtime/metrics`.
-- `internal/sandbox/runner.go` — изолированная компиляция, разбор escape analysis и запуск с таймаутом.
-- `internal/sandbox/traceparser.go` — парсер `go tool trace -d=parsed`, сборка интервалов состояний, фаз/циклов GC, причинных связей и детектор утечек.
-- `internal/sandbox/presets.go` — коллекция учебных примеров.
-- `web/` — интерфейс на Vanilla HTML/CSS/ES-модулях.
+- `main.go` — HTTP server and REST API (`/api/health`, `/api/presets`, `/api/fmt`, `/api/run`).
+- `internal/sandbox/harness.go` — Line-preserving `func main()` rewriter, `runtime/trace` capture, and STW-free `runtime/metrics` sampling.
+- `internal/sandbox/runner.go` — Bounded isolated compilation, `-gcflags="-m"` escape analysis parser, and timeout-enforced execution.
+- `internal/sandbox/traceparser.go` — Streaming parser for `go tool trace -d=parsed`, building state spans, GC phases/cycles, causal edges, and leak detection.
+- `internal/sandbox/presets.go` — Curated interactive Go learning presets.
+- `web/` — Vanilla HTML/CSS/JS frontend with Light Technical Workbench and Dark Slate themes.
 
-> **Примечание по безопасности:** песочница предназначена для локального обучения и запускает компилируемый Go-код на вашей машине с ограничением времени и параллелизма. Для публичного хостинга в интернете рекомендуется дополнительная изоляция (контейнер/microVM без сети).
+> **Security note:** GoScope is designed for local learning and compiles/runs Go code on your machine with concurrency limits and execution timeouts. For public internet hosting, wrap it in additional OS/container/microVM isolation without network egress.
 
-## Лицензия
+## License
 
-Проект распространяется под лицензией [MIT](LICENSE).
+Licensed under the [MIT License](LICENSE).
