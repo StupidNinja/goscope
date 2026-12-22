@@ -123,6 +123,9 @@
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-race" data-drawer-tab="race" aria-selected="false">
               <span data-i18n="drawerRace">Гонки (-race)</span> <span class="badge-count" id="race-count-badge">0</span>
             </button>
+            <button type="button" class="tab-btn" role="tab" id="drawer-tab-asm" data-drawer-tab="asm" aria-selected="false">
+              <span>ASM</span> <span class="badge-count teal" id="asm-count-badge">0</span>
+            </button>
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-errors" data-drawer-tab="errors" aria-selected="false">
               <span data-i18n="drawerErrors">Ошибки</span> <span class="badge-count" id="errors-count-badge">0</span>
             </button>
@@ -135,6 +138,9 @@
           </div>
           <div class="drawer-body" id="drawer-body-race" hidden>
             <div id="race-list" class="escape-list"></div>
+          </div>
+          <div class="drawer-body" id="drawer-body-asm" hidden>
+            <div id="asm-view-root"></div>
           </div>
           <div class="drawer-body" id="drawer-body-errors" hidden>
             <div id="errors-list" class="error-list"></div>

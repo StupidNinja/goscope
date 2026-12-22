@@ -26,7 +26,23 @@ type RunResponse struct {
 	EscapeNotes   []EscapeNote          `json:"escapeNotes"`
 	Trace         *TraceData            `json:"trace,omitempty"`
 	Profiles      map[string]*FlameNode `json:"profiles,omitempty"`
+	Asm           []AsmFunc             `json:"asm,omitempty"`
 	MemSummary    MemSummary            `json:"memSummary"`
+}
+
+// AsmFunc holds disassembled instructions for a single user Go function.
+type AsmFunc struct {
+	Name  string    `json:"name"`
+	Insts []AsmInst `json:"insts"`
+}
+
+// AsmInst represents one machine instruction emitted by `go tool objdump`.
+type AsmInst struct {
+	Addr string `json:"addr"`
+	File string `json:"file,omitempty"`
+	Line int    `json:"line,omitempty"`
+	Text string `json:"text"`
+	Kind string `json:"kind,omitempty"` // "alloc" | "goroutine" | "stack" | "barrier" | "race" | "call" | ""
 }
 
 // FlameNode represents one frame node in an execution or blocking flamegraph tree.

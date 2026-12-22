@@ -174,6 +174,8 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 		return resp
 	}
 
+	resp.Asm = ParseAssembly(buildCtx, binPath)
+
 	tracePath := filepath.Join(dir, "trace.out")
 	statsPath := filepath.Join(dir, "stats.json")
 	cpuPath := filepath.Join(dir, "cpu.pprof")

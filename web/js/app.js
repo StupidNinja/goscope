@@ -11,6 +11,7 @@ import { CommandPalette } from './command_palette.js';
 import { GoroutineFocusDrawer } from './goroutine_focus.js';
 import { HelpModal } from './help_modal.js';
 import { FlamegraphView } from './flamegraph_view.js';
+import { AsmView } from './asm_view.js';
 
 const DRAFT_STORAGE_KEY = 'goscope-custom-draft';
 
@@ -82,9 +83,11 @@ const els = {
   stdoutContainer: document.getElementById('stdout-container'),
   escapeList: document.getElementById('escape-list'),
   raceList: document.getElementById('race-list'),
+  asmRoot: document.getElementById('asm-view-root'),
   errorsList: document.getElementById('errors-list'),
   escapeBadge: document.getElementById('escape-count-badge'),
   raceBadge: document.getElementById('race-count-badge'),
+  asmBadge: document.getElementById('asm-count-badge'),
   errorsBadge: document.getElementById('errors-count-badge'),
   leakBadge: document.getElementById('leak-count-badge'),
   comparePinnedBadge: document.getElementById('compare-pinned-badge'),
@@ -223,8 +226,17 @@ const editor = new GoEditor({
     saveCustomDraft(val);
     updateDraftButtonVisibility();
   },
+  onCursorLine: (ln) => {
+    asmView.setActiveLine(ln, state.activeDrawerTab === 'asm');
+  },
   showTooltip,
   hideTooltip,
+});
+
+const asmView = new AsmView({
+  root: els.asmRoot,
+  badgeEl: els.asmBadge,
+  onJumpLine: (ln) => editor.jumpToLine(ln),
 });
 
 // Focus Drawer & Help Modal
@@ -319,7 +331,12 @@ function switchDrawerTab(tab) {
   document.getElementById('drawer-body-escape').hidden = tab !== 'escape';
   const raceBody = document.getElementById('drawer-body-race');
   if (raceBody) raceBody.hidden = tab !== 'race';
+  const asmBody = document.getElementById('drawer-body-asm');
+  if (asmBody) asmBody.hidden = tab !== 'asm';
   document.getElementById('drawer-body-errors').hidden = tab !== 'errors';
+  if (tab === 'asm' && editor.lastCursorLine > 0) {
+    asmView.setActiveLine(editor.lastCursorLine, true);
+  }
 }
 
 function refreshCompareView() {
@@ -555,6 +572,7 @@ function applyTranslations() {
       timelineView.render();
       graphView.refreshLocale();
       flamegraphView.refreshLocale();
+      asmView.refreshLocale();
       inspectorView.render();
       renderGCView(els.gcRoot, tr, state.lastResponse.memSummary, state.goGC, state.tNs, (ns, ln) => seekTo(ns, ln));
       refreshCompareView();
@@ -823,6 +841,7 @@ async function runCode() {
 
     editor.setDiagnostics(resp.escapeNotes || [], resp.compileErrors || [], resp.raceFindings || []);
     renderDrawer(resp);
+    asmView.setData(resp.asm || []);
     challengesView.evaluateRun(resp, editor.getValue());
 
     const trace = resp.trace;
@@ -993,6 +1012,7 @@ function buildCommandItems() {
     { group: gActions, title: en ? 'Run code' : 'Запустить код', hint: 'Ctrl+Enter', keywords: 'run exec start', run: () => runCode() },
     { group: gActions, title: en ? 'Format code (gofmt)' : 'Форматировать код (gofmt)', keywords: 'format gofmt', run: () => formatCode() },
     { group: gActions, title: en ? 'Open Go Runtime Guide (?)' : 'Открыть шпаргалку по рантайму Go (?)', hint: '?', keywords: 'help guide cheatsheet docs gmp gc shortcuts', run: () => helpModal.open() },
+    { group: gActions, title: en ? 'Open ASM Lens (Disassembly)' : 'Открыть ASM Lens (дизассемблер)', keywords: 'asm assembly objdump disassembly', run: () => switchDrawerTab('asm') },
     { group: gActions, title: en ? 'Pin current run as Baseline A' : 'Закрепить прогон как Эталон A', keywords: 'pin baseline compare ab', run: () => { pinBaselineRun(); switchView('compare'); } },
     { group: gActions, title: state.splitEnabled ? (en ? 'Exit Split View' : 'Отключить Split View') : (en ? 'Enable Split View (2 panes)' : 'Включить Split View (2 окна)'), keywords: 'split dual two pane', run: () => toggleSplitView() },
     { group: gActions, title: en ? 'Toggle Zen Visualizer' : 'Zen-режим: визуализатор на весь экран', keywords: 'zen fullscreen visualizer', run: () => setZenMode('right') },

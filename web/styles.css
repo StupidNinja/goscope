@@ -2526,5 +2526,104 @@ table.data-table tbody tr.is-leaked {
   font-size: 12px;
 }
 
+/* ASM Lens */
+.asm-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  position: sticky;
+  top: 0;
+  background: var(--bg-surface);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  z-index: 2;
+}
+
+.asm-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.asm-func-block {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.asm-func-head {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 8px;
+  background: var(--bg-recessed);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--accent-ink);
+}
+
+.asm-inst-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.asm-row {
+  display: grid;
+  grid-template-columns: 38px 70px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.55;
+  border-bottom: 1px solid transparent;
+  cursor: default;
+}
+
+.asm-row[data-asm-line] {
+  cursor: pointer;
+}
+
+.asm-row:hover {
+  background: var(--bg-hover);
+}
+
+.asm-row.is-active {
+  background: var(--accent-soft);
+  border-bottom-color: rgba(0, 122, 110, 0.25);
+}
+
+.asm-row.kind-alloc {
+  background: rgba(234, 88, 12, 0.06);
+}
+
+.asm-row.kind-goroutine {
+  background: rgba(0, 137, 123, 0.06);
+}
+
+.asm-loc {
+  color: var(--accent);
+  font-weight: 600;
+  text-align: right;
+  font-size: 10.5px;
+}
+
+.asm-addr {
+  color: var(--ink-muted);
+  font-size: 10.5px;
+}
+
+.asm-text {
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asm-badge {
+  font-size: 9px;
+  padding: 1px 5px;
+}
+
+
 
 

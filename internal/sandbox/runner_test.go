@@ -187,6 +187,31 @@ func TestAllPresetsRunAndVisualize(t *testing.T) {
 				if !hasHeap || !hasStack {
 					t.Fatalf("escape-analysis expected both heap (%v) and stack (%v) notes, got %d notes", hasHeap, hasStack, len(resp.EscapeNotes))
 				}
+				if len(resp.Asm) == 0 {
+					t.Fatalf("escape-analysis expected non-empty Asm functions")
+				}
+				foundMain := false
+				foundAlloc := false
+				for _, fn := range resp.Asm {
+					if strings.Contains(fn.Name, "__sandbox_") {
+						t.Fatalf("Asm leaked harness function: %s", fn.Name)
+					}
+					if fn.Name == "main.main" {
+						foundMain = true
+					}
+					for _, ins := range fn.Insts {
+						if ins.Kind == "alloc" && ins.File == "main.go" {
+							foundAlloc = true
+						}
+					}
+				}
+				if !foundMain {
+					t.Fatalf("Asm missing sanitized main.main function")
+				}
+				if !foundAlloc {
+					t.Fatalf("escape-analysis expected at least one runtime alloc call mapped to main.go")
+				}
+				t.Logf("  escape-analysis asm funcs=%d", len(resp.Asm))
 			case "pipeline-leak":
 				leakedCount := 0
 				for _, g := range resp.Trace.Goroutines {
