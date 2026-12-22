@@ -592,7 +592,7 @@ export class GoEditor {
           const cols = visualColCount(lineText, 4);
           maxColPx = Math.max(maxColPx, cols + lensText.length + 6);
           hlParts.push(
-            `<span class="inline-lens ${lensKind}" style="top:${y}px;left:calc(14px + ${cols + 2}ch)">${escapeHtml(lensText)}</span>`
+            `<span class="inline-lens-wrap" style="top:${y}px;left:calc(14px + ${cols + 2}ch)"><span class="inline-lens ${lensKind}">${escapeHtml(lensText)}</span></span>`
           );
         }
       }
