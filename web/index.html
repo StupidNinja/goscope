@@ -182,6 +182,9 @@
             <button type="button" class="tab-btn" role="tab" id="view-tab-timeline" data-view="timeline" aria-selected="false">
               Таймлайн (Gantt)
             </button>
+            <button type="button" class="tab-btn" role="tab" id="view-tab-graph" data-view="graph" aria-selected="false">
+              Граф G
+            </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-gc" data-view="gc" aria-selected="false">
               Память и GC
             </button>
@@ -242,6 +245,13 @@
               <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-sleep)"></span>Wait: sleep/прочее</span>
               <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-assist)"></span>GC Mark Assist</span>
               <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-stw)"></span>STW пауза</span>
+            </div>
+          </div>
+
+          <!-- 2b. Goroutine Interaction Graph -->
+          <div class="view-panel" id="view-graph" role="tabpanel" aria-labelledby="view-tab-graph">
+            <div id="graph-view-root" style="display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;">
+              <div class="empty-state">Запустите программу, чтобы увидеть граф взаимодействия горутин.</div>
             </div>
           </div>
 

@@ -4,6 +4,7 @@ import { TimelineView } from './timeline.js';
 import { renderGCView, drawHeapChart } from './gc_view.js';
 import { InspectorView } from './inspector.js';
 import { renderCompareView } from './compare_view.js';
+import { GoroutineGraphView } from './graph_view.js';
 
 const state = {
   presets: [],
@@ -65,6 +66,7 @@ const els = {
   statDur: document.getElementById('stat-dur'),
 
   gmpRoot: document.getElementById('gmp-stage-root'),
+  graphRoot: document.getElementById('graph-view-root'),
   gcRoot: document.getElementById('gc-view-root'),
   inspectorRoot: document.getElementById('inspector-root'),
   compareRoot: document.getElementById('compare-view-root'),
@@ -137,9 +139,11 @@ function initTheme() {
       localStorage.setItem('goscope-theme', 'dark');
     }
     timelineView.render();
+    graphView.renderCanvas();
     if (state.lastResponse?.trace) {
       drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
     }
+    if (state.activeView === 'compare') refreshCompareView();
   });
 }
 
@@ -159,6 +163,13 @@ const timelineView = new TimelineView({
   wrap: document.getElementById('timeline-canvas-wrap'),
   canvas: document.getElementById('timeline-canvas'),
   zoomLabel: els.tlZoomLabel,
+  onSeek: (ns, ln) => seekTo(ns, ln),
+  showTooltip,
+  hideTooltip,
+});
+
+const graphView = new GoroutineGraphView({
+  root: els.graphRoot,
   onSeek: (ns, ln) => seekTo(ns, ln),
   showTooltip,
   hideTooltip,
@@ -242,6 +253,11 @@ function switchView(view) {
 
   if (view === 'timeline') {
     requestAnimationFrame(() => timelineView.setTime(state.tNs));
+  } else if (view === 'graph') {
+    requestAnimationFrame(() => {
+      graphView._computeGraph();
+      graphView.setTime(state.tNs);
+    });
   } else if (view === 'gc' && state.lastResponse?.trace) {
     requestAnimationFrame(() => drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln)));
   } else if (view === 'compare') {
@@ -329,6 +345,8 @@ function renderAtCurrentTime() {
     });
   } else if (state.activeView === 'timeline') {
     timelineView.setTime(state.tNs);
+  } else if (state.activeView === 'graph') {
+    graphView.setTime(state.tNs);
   } else if (state.activeView === 'gc') {
     drawHeapChart(document.getElementById('gc-heap-canvas'), trace, state.tNs, (ns, ln) => seekTo(ns, ln));
   }
@@ -565,6 +583,8 @@ async function runCode() {
       renderScrubberMarkers(trace);
       timelineView.setData(trace);
       timelineView.setTime(state.tNs);
+      graphView.setData(trace);
+      graphView.setTime(state.tNs);
       inspectorView.setData(trace);
       renderGCView(els.gcRoot, trace, resp.memSummary, state.goGC, state.tNs, (ns, ln) => seekTo(ns, ln));
       refreshCompareView();
@@ -651,6 +671,10 @@ function initSplitters() {
       const pct = Math.max(26, Math.min(68, ((e.clientX - rect.left) / rect.width) * 100));
       els.paneLeft.style.width = `${pct}%`;
       if (state.activeView === 'timeline') timelineView.render();
+      if (state.activeView === 'graph') {
+        graphView._computeGraph();
+        graphView.renderCanvas();
+      }
       if (state.activeView === 'gc' && state.lastResponse?.trace) {
         drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
       }
@@ -676,6 +700,10 @@ function initSplitters() {
 
   window.addEventListener('resize', () => {
     if (state.activeView === 'timeline') timelineView.render();
+    if (state.activeView === 'graph') {
+      graphView._computeGraph();
+      graphView.renderCanvas();
+    }
     if (state.activeView === 'gc' && state.lastResponse?.trace) {
       drawHeapChart(document.getElementById('gc-heap-canvas'), state.lastResponse.trace, state.tNs, (ns, ln) => seekTo(ns, ln));
     }
