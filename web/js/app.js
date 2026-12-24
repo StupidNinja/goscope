@@ -18,10 +18,10 @@ const DRAFT_STORAGE_KEY = 'goscope-custom-draft';
 const VIEW_ORDER = [
   { id: 'gmp', labelKey: 'viewGMP' },
   { id: 'timeline', labelKey: 'viewTimeline' },
-  { id: 'graph', labelKey: 'viewGraph' },
-  { id: 'gc', labelKey: 'viewGC' },
   { id: 'flamegraph', labelKey: 'viewFlame' },
+  { id: 'gc', labelKey: 'viewGC' },
   { id: 'inspector', labelKey: 'viewInspector' },
+  { id: 'graph', labelKey: 'viewGraph' },
   { id: 'compare', labelKey: 'viewCompare' },
   { id: 'challenges', labelKey: 'viewChallenges' },
 ];
@@ -55,13 +55,20 @@ const state = {
 const els = {
   presetSelect: document.getElementById('preset-select'),
   presetDesc: document.getElementById('preset-description'),
+  runtimePillBtn: document.getElementById('runtime-pill-btn'),
+  runtimePillText: document.getElementById('runtime-pill-text'),
+  runtimePopover: document.getElementById('runtime-popover'),
   gmpGroup: document.getElementById('gomaxprocs-group'),
   gogcGroup: document.getElementById('gogc-group'),
   raceBtn: document.getElementById('race-toggle-btn'),
   cmdPaletteBtn: document.getElementById('cmd-palette-btn'),
+  moreActionsBtn: document.getElementById('more-actions-btn'),
+  moreActionsPopover: document.getElementById('more-actions-popover'),
   helpBtn: document.getElementById('help-btn'),
   langBtn: document.getElementById('lang-toggle-btn'),
+  langBadge: document.getElementById('lang-toggle-badge'),
   themeBtn: document.getElementById('theme-toggle-btn'),
+  themeBadge: document.getElementById('theme-toggle-badge'),
   fmtBtn: document.getElementById('fmt-btn'),
   runBtn: document.getElementById('run-btn'),
   runSpinner: document.getElementById('run-btn-spinner'),
@@ -74,6 +81,9 @@ const els = {
   editorFontInc: document.getElementById('editor-font-inc'),
   gFocusDrawer: document.getElementById('g-focus-drawer'),
 
+  moreViewsBtn: document.getElementById('more-views-btn'),
+  moreViewsLabel: document.getElementById('more-views-label'),
+  moreViewsPopover: document.getElementById('more-views-popover'),
   splitViewBtn: document.getElementById('split-view-btn'),
   splitViewSelect: document.getElementById('split-view-select'),
   zenRightBtn: document.getElementById('zen-right-btn'),
@@ -97,7 +107,7 @@ const els = {
   pbPrev: document.getElementById('pb-prev-btn'),
   pbPlay: document.getElementById('pb-play-btn'),
   pbNext: document.getElementById('pb-next-btn'),
-  speedGroup: document.getElementById('speed-group'),
+  speedSelect: document.getElementById('speed-select'),
   scrubber: document.getElementById('timeline-scrubber'),
   scrubberMarkers: document.getElementById('scrubber-markers'),
   timeReadout: document.getElementById('time-readout'),
@@ -166,26 +176,61 @@ function showToast(msg) {
   toastTimer = setTimeout(() => els.toast.classList.remove('visible'), 2600);
 }
 
-// Theme
+// Theme (minimalist dark by default; light remains available via menu)
+function applyTheme(theme) {
+  const isDark = theme !== 'light';
+  if (isDark) {
+    document.documentElement.setAttribute('data-theme', 'dark');
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+  if (els.themeBadge) els.themeBadge.textContent = isDark ? '☾' : '☀';
+}
+
 function initTheme() {
   const saved = localStorage.getItem('goscope-theme');
-  if (saved === 'dark') {
-    document.documentElement.setAttribute('data-theme', 'dark');
-    els.themeBtn.textContent = '☾';
-  }
+  applyTheme(saved === 'light' ? 'light' : 'dark');
   els.themeBtn.addEventListener('click', () => {
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-    if (isDark) {
-      document.documentElement.removeAttribute('data-theme');
-      els.themeBtn.textContent = '☀';
-      localStorage.setItem('goscope-theme', 'light');
-    } else {
-      document.documentElement.setAttribute('data-theme', 'dark');
-      els.themeBtn.textContent = '☾';
-      localStorage.setItem('goscope-theme', 'dark');
-    }
+    const next = isDark ? 'light' : 'dark';
+    applyTheme(next);
+    localStorage.setItem('goscope-theme', next);
+    closeAllPopovers();
     rerenderVisibleCanvases();
   });
+}
+
+function closeAllPopovers() {
+  [
+    [els.runtimePillBtn, els.runtimePopover],
+    [els.moreActionsBtn, els.moreActionsPopover],
+    [els.moreViewsBtn, els.moreViewsPopover],
+  ].forEach(([btn, panel]) => {
+    if (panel) panel.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  });
+}
+
+function hasOpenPopover() {
+  return [els.runtimePopover, els.moreActionsPopover, els.moreViewsPopover].some((p) => p && !p.hidden);
+}
+
+function togglePopover(btn, panel) {
+  if (!panel) return;
+  const willOpen = panel.hidden;
+  closeAllPopovers();
+  if (willOpen) {
+    panel.hidden = false;
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+  }
+}
+
+function updateRuntimePill() {
+  if (!els.runtimePillText || !els.runtimePillBtn) return;
+  const gcText = state.goGC === -1 ? 'GC off' : `GC ${state.goGC}%`;
+  const raceSuffix = state.race ? ' · -race' : '';
+  els.runtimePillText.textContent = `${state.goMaxProcs}P · ${gcText}${raceSuffix}`;
+  els.runtimePillBtn.classList.toggle('race-on', Boolean(state.race));
 }
 
 function readSavedDraft() {
@@ -318,6 +363,7 @@ function syncRaceToggle() {
   if (!els.raceBtn) return;
   els.raceBtn.classList.toggle('active', Boolean(state.race));
   els.raceBtn.setAttribute('aria-pressed', String(Boolean(state.race)));
+  updateRuntimePill();
 }
 
 function switchDrawerTab(tab) {
@@ -473,7 +519,22 @@ function rerenderVisibleCanvases(forceLayout = false) {
   if (forceLayout && isViewVisible('challenges')) challengesView.render();
 }
 
+const SECONDARY_VIEWS = new Set(['graph', 'compare', 'challenges']);
+
+function syncMoreViewsTab() {
+  if (!els.moreViewsBtn || !els.moreViewsLabel) return;
+  const isSecondary = SECONDARY_VIEWS.has(state.activeView);
+  els.moreViewsBtn.classList.toggle('active', isSecondary);
+  if (isSecondary) {
+    const v = VIEW_ORDER.find((item) => item.id === state.activeView);
+    els.moreViewsLabel.textContent = v ? t(v.labelKey) : t('moreViews');
+  } else {
+    els.moreViewsLabel.textContent = t('moreViews');
+  }
+}
+
 function switchView(view) {
+  closeAllPopovers();
   if (state.splitEnabled && view === state.secondaryView && view !== state.activeView) {
     state.secondaryView = state.activeView;
   }
@@ -483,6 +544,7 @@ function switchView(view) {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
   });
+  syncMoreViewsTab();
   syncLayoutUI();
   if (!state.splitEnabled && els.viewContainer) {
     els.viewContainer.scrollTop = 0;
@@ -535,13 +597,15 @@ function renderPresetOptions() {
   if (cur) els.presetSelect.value = cur;
   const activePreset = state.presets.find((p) => p.id === cur);
   if (activePreset && !challengesView.loadedId) {
-    els.presetDesc.textContent = presetDesc(activePreset);
+    const desc = presetDesc(activePreset);
+    els.presetDesc.textContent = desc;
+    els.presetSelect.title = desc;
   }
 }
 
 function applyTranslations() {
-  if (els.langBtn) {
-    els.langBtn.textContent = getLang().toUpperCase();
+  if (els.langBadge) {
+    els.langBadge.textContent = getLang().toUpperCase();
   }
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.dataset.i18n;
@@ -553,6 +617,7 @@ function applyTranslations() {
       el.textContent = t(key);
     }
   });
+  syncMoreViewsTab();
   els.pbPlay.textContent = state.playing ? t('pbPause') : t('pbPlay');
   if (state.splitEnabled) renderSplitSelectOptions();
   if (state.presets.length > 0) {
@@ -726,6 +791,7 @@ function renderDrawer(resp) {
   // Escape notes tab
   const notes = resp.escapeNotes || [];
   els.escapeBadge.textContent = String(notes.length);
+  els.escapeBadge.hidden = notes.length === 0;
   if (notes.length === 0) {
     els.escapeList.innerHTML = `<div class="console-empty">${t('noEscape')}</div>`;
   } else {
@@ -748,6 +814,7 @@ function renderDrawer(resp) {
   if (els.raceBadge) {
     els.raceBadge.textContent = String(races.length);
     els.raceBadge.className = races.length > 0 ? 'badge-count warn' : 'badge-count';
+    els.raceBadge.hidden = races.length === 0;
   }
   if (els.raceList) {
     if (!resp.raceEnabled) {
@@ -786,6 +853,7 @@ function renderDrawer(resp) {
   const errCount = errs.length > 0 ? errs.length : (resp.compileError || resp.runtimeError || resp.panic ? 1 : 0);
   els.errorsBadge.textContent = String(errCount);
   els.errorsBadge.className = errCount > 0 ? 'badge-count warn' : 'badge-count';
+  els.errorsBadge.hidden = errCount === 0;
 
   if (errCount === 0) {
     els.errorsList.innerHTML = `<div class="console-empty">${t('noErrors')}</div>`;
@@ -1049,6 +1117,7 @@ function buildCommandItems() {
       run: () => {
         state.goMaxProcs = n;
         setSegmentedActive(els.gmpGroup, 'value', n);
+        updateRuntimePill();
         showToast(`GOMAXPROCS = ${n}`);
       },
     });
@@ -1064,6 +1133,7 @@ function buildCommandItems() {
       run: () => {
         state.goGC = val;
         setSegmentedActive(els.gogcGroup, 'value', val);
+        updateRuntimePill();
         showToast(`GOGC = ${label}`);
       },
     });
@@ -1112,11 +1182,39 @@ function bindControls() {
     selectPreset(els.presetSelect.value, true);
   });
 
+  if (els.runtimePillBtn && els.runtimePopover) {
+    els.runtimePillBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePopover(els.runtimePillBtn, els.runtimePopover);
+    });
+  }
+
+  if (els.moreActionsBtn && els.moreActionsPopover) {
+    els.moreActionsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePopover(els.moreActionsBtn, els.moreActionsPopover);
+    });
+  }
+
+  if (els.moreViewsBtn && els.moreViewsPopover) {
+    els.moreViewsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePopover(els.moreViewsBtn, els.moreViewsPopover);
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!hasOpenPopover()) return;
+    if (e.target.closest('.popover-anchor')) return;
+    closeAllPopovers();
+  });
+
   els.gmpGroup.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-value]');
     if (!btn) return;
     state.goMaxProcs = Number(btn.dataset.value);
     setSegmentedActive(els.gmpGroup, 'value', state.goMaxProcs);
+    updateRuntimePill();
   });
 
   els.gogcGroup.addEventListener('click', (e) => {
@@ -1124,6 +1222,7 @@ function bindControls() {
     if (!btn) return;
     state.goGC = Number(btn.dataset.value);
     setSegmentedActive(els.gogcGroup, 'value', state.goGC);
+    updateRuntimePill();
   });
 
   if (els.raceBtn) {
@@ -1134,11 +1233,17 @@ function bindControls() {
   }
 
   if (els.cmdPaletteBtn) {
-    els.cmdPaletteBtn.addEventListener('click', () => commandPalette.toggle());
+    els.cmdPaletteBtn.addEventListener('click', () => {
+      closeAllPopovers();
+      commandPalette.toggle();
+    });
   }
 
   if (els.helpBtn) {
-    els.helpBtn.addEventListener('click', () => helpModal.toggle());
+    els.helpBtn.addEventListener('click', () => {
+      closeAllPopovers();
+      helpModal.toggle();
+    });
   }
 
   if (els.editorLensBtn) {
@@ -1202,11 +1307,18 @@ function bindControls() {
     els.langBtn.addEventListener('click', () => {
       setLang(getLang() === 'ru' ? 'en' : 'ru');
       applyTranslations();
+      closeAllPopovers();
     });
   }
 
-  els.runBtn.addEventListener('click', () => runCode());
-  els.fmtBtn.addEventListener('click', () => formatCode());
+  els.runBtn.addEventListener('click', () => {
+    closeAllPopovers();
+    runCode();
+  });
+  els.fmtBtn.addEventListener('click', () => {
+    closeAllPopovers();
+    formatCode();
+  });
 
   document.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
     btn.addEventListener('click', () => switchDrawerTab(btn.dataset.drawerTab));
@@ -1221,12 +1333,12 @@ function bindControls() {
   els.pbPrev.addEventListener('click', () => stepEvent(-1));
   els.pbNext.addEventListener('click', () => stepEvent(1));
 
-  els.speedGroup.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-speed]');
-    if (!btn) return;
-    state.speed = Number(btn.dataset.speed);
-    setSegmentedActive(els.speedGroup, 'speed', state.speed);
-  });
+  if (els.speedSelect) {
+    els.speedSelect.value = String(state.speed);
+    els.speedSelect.addEventListener('change', () => {
+      state.speed = Number(els.speedSelect.value);
+    });
+  }
 
   els.scrubber.addEventListener('input', () => {
     if (!state.lastResponse?.trace) return;
@@ -1246,10 +1358,15 @@ function bindControls() {
     // Global Ctrl+K / Cmd+K works even inside editor textarea.
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
+      closeAllPopovers();
       commandPalette.toggle();
       return;
     }
     if (e.key === 'Escape') {
+      if (hasOpenPopover()) {
+        closeAllPopovers();
+        return;
+      }
       if (commandPalette.isOpen) {
         commandPalette.close();
         return;
@@ -1274,6 +1391,7 @@ function bindControls() {
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     if (e.key === '?') {
       e.preventDefault();
+      closeAllPopovers();
       helpModal.toggle();
       return;
     }
@@ -1285,11 +1403,10 @@ function bindControls() {
     } else if (e.key === 'ArrowLeft') {
       stepEvent(-1);
     } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key >= '1' && e.key <= '9') {
-      const tabs = document.querySelectorAll('.view-tabs [data-view]');
       const idx = Number(e.key) - 1;
-      if (tabs[idx]) {
+      if (VIEW_ORDER[idx]) {
         e.preventDefault();
-        switchView(tabs[idx].dataset.view);
+        switchView(VIEW_ORDER[idx].id);
       }
     }
   });
@@ -1300,6 +1417,7 @@ async function boot() {
   bindControls();
   initSplitters();
   syncLayoutUI();
+  updateRuntimePill();
   applyTranslations();
 
   try {

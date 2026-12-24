@@ -65,6 +65,7 @@ export class AsmView {
     const totalInsts = this.funcs.reduce((acc, f) => acc + (f.insts?.length || 0), 0);
     if (this.badgeEl) {
       this.badgeEl.textContent = String(totalInsts);
+      this.badgeEl.hidden = totalInsts === 0;
     }
     if (this.selectedFunc !== 'all' && !this.funcs.some((f) => f.name === this.selectedFunc)) {
       this.selectedFunc = 'all';

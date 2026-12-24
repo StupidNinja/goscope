@@ -8,7 +8,7 @@ Built with **zero external dependencies** — pure Go standard library on the ba
 
 ## Edition Ladder (Choose Your Feature Set via Branches)
 
-GoScope is published as a **sequential ladder of branches** (`v1` → `v11`), where each edition builds cleanly on top of the previous one so you can check out as lean or as feature-rich a version as you want:
+GoScope is published as a **sequential ladder of branches** (`v1` → `v12`), where each edition builds cleanly on top of the previous one so you can check out as lean or as feature-rich a version as you want:
 
 | Branch | Cumulative Features Included | Checkout Command |
 | :--- | :--- | :--- |
@@ -22,7 +22,8 @@ GoScope is published as a **sequential ladder of branches** (`v1` → `v11`), wh
 | **`v8-editor-pro-and-focus`** | `v7` + **Editor Pro, Goroutine Focus Drawer & `?` Runtime Guide** — inline `↗ heap` / `⚡ race` Lens annotations, Word Wrap, `A−`/`A+` font zoom, `Ctrl+/`, auto-closing pairs, `localStorage` draft recovery, live G# stack/lineage drawer, and bilingual cheatsheet | `git checkout v8-editor-pro-and-focus` |
 | **`v9-user-trace-regions`** | `v8` + **User `runtime/trace` Annotations** — parses `NewTask`, `WithRegion` (with nesting depth), and user `trace.Log`, renders them on Gantt/Inspector/Focus, and adds the 9th preset `trace-regions` | `git checkout v9-user-trace-regions` |
 | **`v10-flamegraph-profiler`** | `v9` + **CPU & Blocking Flamegraphs** — interactive zoomable icicle/flamegraph view for `CPU / Exec`, `Sync Block`, `Sched Latency`, and `Syscall` via `runtime/pprof` + `go tool trace -pprof` | `git checkout v10-flamegraph-profiler` |
-| **`v11-asm-lens`** *(also `main`)* | `v10` + **Go Assembler Inspector (`ASM Lens`)** — maps `go tool objdump` disassembly bidirectionally to `main.go` lines with `HEAP ALLOC`, `GO SPAWN`, `STACK GROW`, `GC BARRIER`, and `RACE` call badges | `git checkout v11-asm-lens` |
+| **`v11-asm-lens`** | `v10` + **Go Assembler Inspector (`ASM Lens`)** — maps `go tool objdump` disassembly bidirectionally to `main.go` lines with `HEAP ALLOC`, `GO SPAWN`, `STACK GROW`, `GC BARRIER`, and `RACE` call badges | `git checkout v11-asm-lens` |
+| **`v12-minimal-dark-ui`** *(also `main`)* | `v11` + **Minimalist Dark UI Redesign** — matte obsidian/graphite dark default, slim 48px topbar with collapsible Runtime pill (`2P · GC 100% ▾`) and `⋯` overflow menu, 5 underlined primary tabs + `More ▾` dropdown, zero-hidden badges, and hairline splitters | `git checkout v12-minimal-dark-ui` |
 
 ## Features
 

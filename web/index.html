@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GoScope — Песочница Go и визуализатор рантайма</title>
-  <meta name="description" content="Интерактивная веб-песочница Go для запуска кода и наглядной визуализации горутин, планировщика G-M-P, каналов, мьютексов, анализа побега (Escape Analysis) и сборщика мусора (GC)." />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23007A6E'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-weight='700' font-size='15' fill='white'%3Ego%3C/text%3E%3C/svg%3E" />
+  <title>GoScope — Go Sandbox &amp; Runtime Visualizer</title>
+  <meta name="description" content="Minimalist interactive Go 1.24 sandbox for visualizing goroutines, the G-M-P scheduler, garbage collector, flamegraphs, and Go assembly." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314B8A6'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-weight='700' font-size='15' fill='%230D0F12'%3Ego%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -13,67 +13,101 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Command Bar -->
+    <!-- Minimal Top Bar -->
     <header class="topbar">
       <div class="topbar-left">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">go</div>
-          <div>
-            <h1>GoScope</h1>
-            <div class="brand-sub" data-i18n="brandSub">Песочница Go · рантайм вживую</div>
-          </div>
+          <h1>GoScope</h1>
         </div>
-        <div class="topbar-divider" aria-hidden="true"></div>
-        <div class="control-group">
-          <label class="control-label" for="preset-select" data-i18n="presetLabel">Пример</label>
-          <select id="preset-select" class="select-control" aria-label="Выберите учебный пример Go"></select>
-        </div>
+        <span class="topbar-sep" aria-hidden="true">/</span>
+        <select id="preset-select" class="select-minimal" aria-label="Select Go example"></select>
       </div>
 
       <div class="topbar-center">
-        <div class="control-group" role="group" aria-label="GOMAXPROCS">
-          <span class="control-label">GOMAXPROCS</span>
-          <div class="segmented" id="gomaxprocs-group">
-            <button type="button" class="seg-btn" id="gmp-1" data-value="1">1</button>
-            <button type="button" class="seg-btn active" id="gmp-2" data-value="2">2</button>
-            <button type="button" class="seg-btn" id="gmp-4" data-value="4">4</button>
+        <div class="popover-anchor">
+          <button type="button" class="runtime-pill mono" id="runtime-pill-btn" aria-expanded="false" aria-controls="runtime-popover" title="Runtime settings (GOMAXPROCS, GOGC, -race)">
+            <span class="runtime-pill-dot" id="runtime-pill-dot" aria-hidden="true"></span>
+            <span id="runtime-pill-text">2P · GC 100%</span>
+            <span class="caret" aria-hidden="true">▾</span>
+          </button>
+
+          <div class="popover-panel" id="runtime-popover" hidden>
+            <div class="popover-section">
+              <div class="popover-label">GOMAXPROCS</div>
+              <div class="segmented" id="gomaxprocs-group">
+                <button type="button" class="seg-btn" id="gmp-1" data-value="1">1</button>
+                <button type="button" class="seg-btn active" id="gmp-2" data-value="2">2</button>
+                <button type="button" class="seg-btn" id="gmp-4" data-value="4">4</button>
+              </div>
+            </div>
+
+            <div class="popover-section">
+              <div class="popover-label">GOGC</div>
+              <div class="segmented" id="gogc-group">
+                <button type="button" class="seg-btn" id="gogc-20" data-value="20">20%</button>
+                <button type="button" class="seg-btn" id="gogc-50" data-value="50">50%</button>
+                <button type="button" class="seg-btn active" id="gogc-100" data-value="100">100%</button>
+                <button type="button" class="seg-btn" id="gogc-200" data-value="200">200%</button>
+                <button type="button" class="seg-btn" id="gogc-off" data-value="-1">off</button>
+              </div>
+            </div>
+
+            <div class="popover-section popover-row">
+              <span class="popover-label" style="margin:0;">Race Detector</span>
+              <button type="button" class="btn btn-sm btn-toggle" id="race-toggle-btn" aria-pressed="false" title="Go Race Detector (go build -race)">
+                <span class="toggle-dot" aria-hidden="true"></span>
+                <span class="mono">-race</span>
+              </button>
+            </div>
           </div>
         </div>
-
-        <div class="control-group" role="group" aria-label="GOGC">
-          <span class="control-label">GOGC</span>
-          <div class="segmented" id="gogc-group">
-            <button type="button" class="seg-btn" id="gogc-20" data-value="20">20%</button>
-            <button type="button" class="seg-btn" id="gogc-50" data-value="50">50%</button>
-            <button type="button" class="seg-btn active" id="gogc-100" data-value="100">100%</button>
-            <button type="button" class="seg-btn" id="gogc-200" data-value="200">200%</button>
-            <button type="button" class="seg-btn" id="gogc-off" data-value="-1">off</button>
-          </div>
-        </div>
-
-        <button type="button" class="btn btn-toggle" id="race-toggle-btn" aria-pressed="false" title="Go Race Detector (go build -race)">
-          <span class="toggle-dot" aria-hidden="true"></span>
-          <span class="mono">-race</span>
-        </button>
       </div>
 
       <div class="topbar-right">
-        <button type="button" class="btn btn-sm mono" id="cmd-palette-btn" title="Command Palette (Ctrl+K)">⌘K</button>
-        <button type="button" class="btn btn-icon mono" id="help-btn" title="Go Runtime Guide &amp; Shortcuts (?)" aria-label="Runtime guide">?</button>
-        <button type="button" class="btn mono" id="lang-toggle-btn" title="Switch interface language (RU / EN)" aria-label="Language RU / EN" style="padding:0 8px;font-size:11px;font-weight:700;">RU</button>
-        <button type="button" class="btn btn-icon" id="theme-toggle-btn" title="Переключить тему / Toggle theme" aria-label="Toggle theme">☀</button>
-        <button type="button" class="btn" id="fmt-btn" data-i18n="fmtBtn" title="gofmt">Форматировать</button>
+        <button type="button" class="btn btn-ghost btn-sm mono" id="cmd-palette-btn" title="Command Palette (Ctrl+K)">⌘K</button>
+
+        <div class="popover-anchor">
+          <button type="button" class="btn btn-ghost btn-icon" id="more-actions-btn" aria-expanded="false" aria-controls="more-actions-popover" title="Tools &amp; Preferences" aria-label="Tools and Preferences">⋯</button>
+          <div class="popover-panel popover-menu" id="more-actions-popover" hidden>
+            <button type="button" class="menu-item" id="fmt-btn">
+              <span data-i18n="fmtBtn">Форматировать</span>
+              <span class="menu-hint mono">gofmt</span>
+            </button>
+            <button type="button" class="menu-item" id="help-btn">
+              <span data-i18n="guideMenu">Шпаргалка Go</span>
+              <span class="menu-hint mono">?</span>
+            </button>
+            <div class="menu-divider"></div>
+            <button type="button" class="menu-item" id="lang-toggle-btn">
+              <span data-i18n="langMenu">Язык</span>
+              <span class="menu-hint mono" id="lang-toggle-badge">RU</span>
+            </button>
+            <button type="button" class="menu-item" id="theme-toggle-btn">
+              <span data-i18n="themeMenu">Тема</span>
+              <span class="menu-hint" id="theme-toggle-badge">☾</span>
+            </button>
+            <div class="menu-divider"></div>
+            <div class="menu-font-row">
+              <span class="menu-label" data-i18n="fontMenu">Шрифт кода</span>
+              <div class="toolbar-inline">
+                <button type="button" class="btn btn-sm btn-icon mono" id="editor-font-dec" aria-label="Decrease font size">A−</button>
+                <button type="button" class="btn btn-sm btn-icon mono" id="editor-font-inc" aria-label="Increase font size">A+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <button type="button" class="btn btn-primary" id="run-btn" title="Ctrl+Enter">
           <span id="run-btn-spinner" class="spinner" hidden></span>
           <span id="run-btn-label" data-i18n="runBtn">Запустить</span>
-          <span class="kbd-hint">Ctrl+↵</span>
         </button>
       </div>
     </header>
 
     <!-- Main Split Workspace -->
     <main class="workspace" id="workspace">
-      <!-- Left Pane: Editor + Output Drawer -->
+      <!-- Left Pane: Minimal Editor + Diagnostics Drawer -->
       <section class="pane-left" id="pane-left" aria-label="Go Editor">
         <div class="editor-header">
           <div class="editor-header-left">
@@ -81,15 +115,13 @@
               <span class="file-dot" aria-hidden="true"></span>
               <span>main.go</span>
             </div>
-            <div class="preset-meta-text" id="preset-description">Выберите пример или напишите свой код</div>
+            <span class="preset-meta-text" id="preset-description" hidden></span>
           </div>
           <div class="editor-toolbar">
-            <button type="button" class="btn btn-sm" id="restore-draft-btn" hidden title="Restore saved custom code"><span data-i18n="restoreDraftBtn">↺ Черновик</span></button>
-            <button type="button" class="btn btn-sm btn-editor-opt active" id="editor-lens-btn" aria-pressed="true" title="Inline compiler &amp; race annotations">Lens</button>
-            <button type="button" class="btn btn-sm btn-editor-opt" id="editor-wrap-btn" aria-pressed="false" title="Toggle word wrap">Wrap</button>
-            <button type="button" class="btn btn-sm btn-icon mono" id="editor-font-dec" title="Decrease font size" aria-label="Decrease font size">A−</button>
-            <button type="button" class="btn btn-sm btn-icon mono" id="editor-font-inc" title="Increase font size" aria-label="Increase font size">A+</button>
-            <button type="button" class="btn btn-sm btn-icon" id="zen-left-btn" title="Zen Mode (Fullscreen Editor)" aria-label="Toggle fullscreen editor">⛶</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="restore-draft-btn" hidden title="Restore saved custom code"><span data-i18n="restoreDraftBtn">↺ Черновик</span></button>
+            <button type="button" class="btn btn-ghost btn-sm btn-editor-opt active" id="editor-lens-btn" aria-pressed="true" title="Inline compiler &amp; race annotations">Lens</button>
+            <button type="button" class="btn btn-ghost btn-sm btn-editor-opt" id="editor-wrap-btn" aria-pressed="false" title="Toggle word wrap">Wrap</button>
+            <button type="button" class="btn btn-ghost btn-sm btn-icon" id="zen-left-btn" title="Zen Mode (Fullscreen Editor)" aria-label="Toggle fullscreen editor">⛶</button>
           </div>
         </div>
 
@@ -113,21 +145,21 @@
         <div class="splitter-h" id="splitter-h" role="separator" aria-orientation="horizontal" aria-label="Resize drawer"></div>
 
         <div class="drawer" id="left-drawer">
-          <div class="tab-bar" role="tablist" aria-label="Execution diagnostics">
+          <div class="tab-bar underline-tabs" role="tablist" aria-label="Execution diagnostics">
             <button type="button" class="tab-btn active" role="tab" id="drawer-tab-output" data-drawer-tab="output" aria-selected="true">
               <span data-i18n="drawerOutput">Вывод</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-escape" data-drawer-tab="escape" aria-selected="false">
-              <span data-i18n="drawerEscape">Анализ побега</span> <span class="badge-count teal" id="escape-count-badge">0</span>
+              <span data-i18n="drawerEscape">Побег</span> <span class="badge-count teal" id="escape-count-badge" hidden>0</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-race" data-drawer-tab="race" aria-selected="false">
-              <span data-i18n="drawerRace">Гонки (-race)</span> <span class="badge-count" id="race-count-badge">0</span>
+              <span data-i18n="drawerRace">Гонки</span> <span class="badge-count" id="race-count-badge" hidden>0</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-asm" data-drawer-tab="asm" aria-selected="false">
-              <span>ASM</span> <span class="badge-count teal" id="asm-count-badge">0</span>
+              <span>ASM</span> <span class="badge-count teal" id="asm-count-badge" hidden>0</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="drawer-tab-errors" data-drawer-tab="errors" aria-selected="false">
-              <span data-i18n="drawerErrors">Ошибки</span> <span class="badge-count" id="errors-count-badge">0</span>
+              <span data-i18n="drawerErrors">Ошибки</span> <span class="badge-count" id="errors-count-badge" hidden>0</span>
             </button>
           </div>
           <div class="drawer-body" id="drawer-body-output">
@@ -150,23 +182,15 @@
 
       <div class="splitter-v" id="splitter-v" role="separator" aria-orientation="vertical" aria-label="Resize panes"></div>
 
-      <!-- Right Pane: Playback + Visualizers -->
+      <!-- Right Pane: Slim Playback + Clean View Switcher -->
       <section class="pane-right" id="pane-right" aria-label="Go Runtime Visualizer">
-        <!-- Pinned Playback & Scrubber Bar -->
         <div class="playback-bar">
           <div class="playback-row">
-            <div class="control-group">
-              <button type="button" class="btn btn-sm btn-icon" id="pb-reset-btn" title="Reset" aria-label="Reset">⏮</button>
-              <button type="button" class="btn btn-sm btn-icon" id="pb-prev-btn" title="Previous event" aria-label="Previous event">◀</button>
-              <button type="button" class="btn btn-sm btn-primary" id="pb-play-btn" title="Play / Pause (Space)" aria-label="Play or Pause">▶ Пуск</button>
-              <button type="button" class="btn btn-sm btn-icon" id="pb-next-btn" title="Next event" aria-label="Next event">▶</button>
-            </div>
-
-            <div class="segmented" id="speed-group" aria-label="Playback speed">
-              <button type="button" class="seg-btn" id="spd-01" data-speed="0.1">0.1×</button>
-              <button type="button" class="seg-btn active" id="spd-025" data-speed="0.25">0.25×</button>
-              <button type="button" class="seg-btn" id="spd-05" data-speed="0.5">0.5×</button>
-              <button type="button" class="seg-btn" id="spd-1" data-speed="1">1×</button>
+            <div class="control-group" style="gap:3px;">
+              <button type="button" class="btn btn-sm btn-primary btn-play-compact" id="pb-play-btn" title="Play / Pause (Space)" aria-label="Play or Pause">▶</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-icon" id="pb-reset-btn" title="Reset" aria-label="Reset">⏮</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-icon" id="pb-prev-btn" title="Previous event (←)" aria-label="Previous event">◀</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-icon" id="pb-next-btn" title="Next event (→)" aria-label="Next event">▶</button>
             </div>
 
             <div class="scrubber-wrap">
@@ -184,55 +208,75 @@
             </div>
 
             <div class="time-readout" id="time-readout">0.00 / 0.00 мс</div>
+
+            <select id="speed-select" class="select-minimal mono" aria-label="Playback speed" title="Playback speed">
+              <option value="0.1">0.1×</option>
+              <option value="0.25" selected>0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="1">1×</option>
+            </select>
           </div>
 
           <div class="playback-caption">
-            <span class="caption-text" id="playback-caption">Нажмите «Запустить», чтобы записать реальную трассировку Go 1.24</span>
+            <span class="caption-text" id="playback-caption">Нажмите «Запустить», чтобы записать трассировку Go 1.24</span>
             <div class="playback-meta-right">
               <div class="run-stats-strip" id="run-stats-strip">
-                <button type="button" class="btn btn-sm btn-pin" id="pin-run-btn" data-i18n="pinRunBtn" title="Pin Baseline A">📌 Эталон A</button>
-                <span>G: <b id="stat-g-count">0</b></span>
-                <span>GC: <b id="stat-gc-count">0</b></span>
-                <span>Δ: <b id="stat-dur">0 мс</b></span>
+                <span>G <b id="stat-g-count">0</b></span>
+                <span>GC <b id="stat-gc-count">0</b></span>
+                <span id="stat-dur">0 мс</span>
+                <button type="button" class="btn btn-ghost btn-sm btn-pin" id="pin-run-btn" data-i18n="pinRunBtn" title="Pin Baseline A">Pin A</button>
               </div>
               <span class="caption-pill" id="caption-status-pill">Ожидание</span>
             </div>
           </div>
         </div>
 
-        <!-- View Switcher -->
+        <!-- Clean Underlined View Switcher (5 primary + More menu) -->
         <div class="view-tabs-bar">
-          <nav class="view-tabs" role="tablist" aria-label="Visualizer views">
+          <nav class="view-tabs underline-tabs" role="tablist" aria-label="Visualizer views">
             <button type="button" class="tab-btn active" role="tab" id="view-tab-gmp" data-view="gmp" aria-selected="true">
-              <span class="tab-kbd">1</span><span data-i18n="viewGMP">G-M-P и GC</span>
+              <span data-i18n="viewGMP">G-M-P</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-timeline" data-view="timeline" aria-selected="false">
-              <span class="tab-kbd">2</span><span data-i18n="viewTimeline">Gantt</span>
-            </button>
-            <button type="button" class="tab-btn" role="tab" id="view-tab-graph" data-view="graph" aria-selected="false">
-              <span class="tab-kbd">3</span><span data-i18n="viewGraph">Граф G</span>
-            </button>
-            <button type="button" class="tab-btn" role="tab" id="view-tab-gc" data-view="gc" aria-selected="false">
-              <span class="tab-kbd">4</span><span data-i18n="viewGC">Память/GC</span>
+              <span data-i18n="viewTimeline">Gantt</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-flamegraph" data-view="flamegraph" aria-selected="false">
-              <span class="tab-kbd">5</span><span data-i18n="viewFlame">Профиль</span>
+              <span data-i18n="viewFlame">Профиль</span>
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="view-tab-gc" data-view="gc" aria-selected="false">
+              <span data-i18n="viewGC">Память</span>
             </button>
             <button type="button" class="tab-btn" role="tab" id="view-tab-inspector" data-view="inspector" aria-selected="false">
-              <span class="tab-kbd">6</span><span data-i18n="viewInspector">Горутины</span> <span class="badge-count" id="leak-count-badge" hidden>0</span>
+              <span data-i18n="viewInspector">Горутины</span> <span class="badge-count" id="leak-count-badge" hidden>0</span>
             </button>
-            <button type="button" class="tab-btn" role="tab" id="view-tab-compare" data-view="compare" aria-selected="false">
-              <span class="tab-kbd">7</span><span data-i18n="viewCompare">A/B</span> <span class="badge-count teal" id="compare-pinned-badge" hidden>A</span>
-            </button>
-            <button type="button" class="tab-btn" role="tab" id="view-tab-challenges" data-view="challenges" aria-selected="false">
-              <span class="tab-kbd">8</span><span data-i18n="viewChallenges">Практикум</span> <span class="badge-count teal" id="challenges-progress-badge">0/4</span>
-            </button>
+
+            <div class="popover-anchor">
+              <button type="button" class="tab-btn" id="more-views-btn" aria-expanded="false" aria-controls="more-views-popover">
+                <span id="more-views-label" data-i18n="moreViews">Ещё</span>
+                <span class="badge-count teal" id="compare-pinned-badge" hidden>A</span>
+                <span class="caret" aria-hidden="true">▾</span>
+              </button>
+              <div class="popover-panel popover-menu" id="more-views-popover" hidden>
+                <button type="button" class="menu-item" role="tab" id="view-tab-graph" data-view="graph" aria-selected="false">
+                  <span data-i18n="viewGraph">Граф горутин</span>
+                  <span class="menu-hint mono">6</span>
+                </button>
+                <button type="button" class="menu-item" role="tab" id="view-tab-compare" data-view="compare" aria-selected="false">
+                  <span data-i18n="viewCompare">Сравнение A/B</span>
+                  <span class="menu-hint mono">7</span>
+                </button>
+                <button type="button" class="menu-item" role="tab" id="view-tab-challenges" data-view="challenges" aria-selected="false">
+                  <span data-i18n="viewChallenges">Практикум</span>
+                  <span class="badge-count teal" id="challenges-progress-badge">0/4</span>
+                </button>
+              </div>
+            </div>
           </nav>
 
           <div class="view-layout-actions">
-            <select id="split-view-select" class="select-control select-sm" hidden aria-label="Secondary split view"></select>
-            <button type="button" class="btn btn-sm" id="split-view-btn" aria-pressed="false" title="Split View"><span data-i18n="splitBtn">⊞ Сплит</span></button>
-            <button type="button" class="btn btn-sm btn-icon" id="zen-right-btn" title="Zen Mode (Fullscreen Visualizer)" aria-label="Toggle fullscreen visualizer">⛶</button>
+            <select id="split-view-select" class="select-minimal select-sm" hidden aria-label="Secondary split view"></select>
+            <button type="button" class="btn btn-ghost btn-sm btn-icon" id="split-view-btn" aria-pressed="false" title="Split View (2 panes)" aria-label="Toggle Split View">⊞</button>
+            <button type="button" class="btn btn-ghost btn-sm btn-icon" id="zen-right-btn" title="Zen Mode (Fullscreen Visualizer)" aria-label="Toggle fullscreen visualizer">⛶</button>
           </div>
         </div>
 
@@ -249,20 +293,19 @@
           <div class="view-panel" id="view-timeline" role="tabpanel" aria-labelledby="view-tab-timeline">
             <div class="timeline-toolbar">
               <div class="toolbar-inline">
-                <span class="control-label" data-i18n="tlZoom">Масштаб</span>
-                <button type="button" class="btn btn-sm" id="tl-zoom-out">−</button>
-                <span class="mono tabular" id="tl-zoom-label">1.0×</span>
-                <button type="button" class="btn btn-sm" id="tl-zoom-in">+</button>
-                <button type="button" class="btn btn-sm" id="tl-zoom-fit" data-i18n="tlFit">Весь интервал</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="tl-zoom-out">−</button>
+                <span class="mono tabular" id="tl-zoom-label" style="font-size:11px;color:var(--ink-secondary);">1.0×</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="tl-zoom-in">+</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="tl-zoom-fit" data-i18n="tlFit">Весь интервал</button>
               </div>
               <div class="toolbar-inline">
                 <label class="check-label">
                   <input type="checkbox" id="tl-show-system" />
-                  <span data-i18n="tlShowSys">Показать системные</span>
+                  <span data-i18n="tlShowSys">Системные</span>
                 </label>
                 <label class="check-label">
                   <input type="checkbox" id="tl-show-edges" checked />
-                  <span data-i18n="tlShowEdges">Стрелки spawn/unblock</span>
+                  <span data-i18n="tlShowEdges">Стрелки</span>
                 </label>
               </div>
             </div>
@@ -272,11 +315,11 @@
             <div class="stage-legend">
               <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-running)"></span>Running</span>
               <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-runnable)"></span>Runnable</span>
-              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-chan)"></span>Wait: канал/select</span>
-              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-mutex)"></span>Wait: Mutex/WG</span>
-              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-sleep)"></span>Wait: sleep/прочее</span>
-              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-assist)"></span>GC Mark Assist</span>
-              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-stw)"></span>STW пауза</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-chan)"></span>Chan</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-mutex)"></span>Mutex/WG</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-wait-sleep)"></span>Sleep</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-assist)"></span>GC Assist</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--rt-gc-stw)"></span>STW</span>
             </div>
           </div>
 
