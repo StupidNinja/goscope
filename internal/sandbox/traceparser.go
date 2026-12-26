@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,27 +48,36 @@ func shortFuncName(fn string) string {
 	return fn
 }
 
+func isMainGoFile(file string) bool {
+	norm := strings.ReplaceAll(file, "\\", "/")
+	return norm == "main.go" || strings.HasSuffix(norm, "/main.go")
+}
+
 func cleanFileName(file string) string {
 	if file == "" {
 		return ""
 	}
-	base := filepath.Base(file)
+	norm := strings.ReplaceAll(file, "\\", "/")
+	base := norm
+	if idx := strings.LastIndexByte(norm, '/'); idx >= 0 {
+		base = norm[idx+1:]
+	}
 	if base == "main.go" {
 		return "main.go"
 	}
-	if strings.Contains(file, "goscope_harness.go") {
+	if strings.Contains(norm, "goscope_harness.go") {
 		return ""
 	}
-	if strings.Contains(file, "/src/") {
-		idx := strings.Index(file, "/src/")
-		return file[idx+5:]
+	if strings.Contains(norm, "/src/") {
+		idx := strings.Index(norm, "/src/")
+		return norm[idx+5:]
 	}
 	return base
 }
 
 func pickBestFrame(frames []stackFrame) stackFrame {
 	for _, f := range frames {
-		if strings.HasSuffix(f.File, "/main.go") || f.File == "main.go" {
+		if isMainGoFile(f.File) {
 			return stackFrame{
 				Func: shortFuncName(f.Func),
 				File: "main.go",
@@ -126,7 +134,7 @@ func compactStack(frames []stackFrame) []StackFrameInfo {
 
 func hasUserFrame(frames []stackFrame) bool {
 	for _, f := range frames {
-		if strings.HasSuffix(f.File, "/main.go") || f.File == "main.go" {
+		if isMainGoFile(f.File) {
 			return true
 		}
 	}

@@ -78,8 +78,12 @@ func isHarnessFrameName(fn string) bool {
 func cleanPprofFile(rawFile, dir string) string {
 	f := strings.TrimSpace(rawFile)
 	if dir != "" {
+		slashDir := filepath.ToSlash(dir)
+		f = strings.ReplaceAll(f, dir+"\\", "")
 		f = strings.ReplaceAll(f, dir+"/", "")
+		f = strings.ReplaceAll(f, slashDir+"/", "")
 		f = strings.ReplaceAll(f, dir, "")
+		f = strings.ReplaceAll(f, slashDir, "")
 	}
 	return cleanFileName(f)
 }
@@ -99,12 +103,15 @@ func parsePprofFuncFileLine(rest, dir string) pprofFrame {
 	loc := strings.TrimSpace(rest[sp+1:])
 	filePart := loc
 	lineNum := 0
-	// Parse trailing :<line>:<col> or :<line>
+	// Parse trailing :<line>:<col> or :<line> (preserving Windows drive prefixes like C:\...)
 	parts := strings.Split(loc, ":")
 	if len(parts) >= 3 {
 		if ln, err := strconv.Atoi(parts[len(parts)-2]); err == nil {
 			lineNum = ln
 			filePart = strings.Join(parts[:len(parts)-2], ":")
+		} else if ln, err := strconv.Atoi(parts[len(parts)-1]); err == nil {
+			lineNum = ln
+			filePart = strings.Join(parts[:len(parts)-1], ":")
 		}
 	} else if len(parts) == 2 {
 		if ln, err := strconv.Atoi(parts[1]); err == nil {

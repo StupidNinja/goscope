@@ -10,10 +10,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -23,7 +23,7 @@ const (
 	compileTimeout = 15 * time.Second
 )
 
-var diagLineRe = regexp.MustCompile(`^(?:\./)?main\.go:(\d+):(?:(\d+):)?\s*(.+)$`)
+var diagLineRe = regexp.MustCompile(`^(?:\.[\\/])?main\.go:(\d+):(?:(\d+):)?\s*(.+)$`)
 
 // Runner compiles and executes user Go code in an isolated temp directory with bounded concurrency.
 type Runner struct {
@@ -129,7 +129,11 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 		}
 	}
 
-	binPath := filepath.Join(dir, "sandbox_bin")
+	binName := "sandbox_bin"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	binPath := filepath.Join(dir, binName)
 	buildLimit := compileTimeout
 	if req.Race {
 		buildLimit = 25 * time.Second
@@ -186,7 +190,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 
 	runCmd := exec.Command(binPath)
 	runCmd.Dir = dir
-	runCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	configureProcessGroup(runCmd)
 	runEnv := append(os.Environ(),
 		fmt.Sprintf("GOSCOPE_GOMAXPROCS=%d", goMaxProcs),
 		fmt.Sprintf("GOSCOPE_GOGC=%d", goGC),
@@ -221,9 +225,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest) RunResponse {
 	case runErr = <-doneCh:
 	case <-runCtx.Done():
 		timedOut = true
-		if runCmd.Process != nil {
-			_ = syscall.Kill(-runCmd.Process.Pid, syscall.SIGKILL)
-		}
+		killProcessTree(runCmd)
 		runErr = <-doneCh
 	}
 
@@ -314,8 +316,12 @@ func (b *cappedBuffer) String() string {
 }
 
 func cleanCompilerOutput(out, dir string) string {
+	slashDir := filepath.ToSlash(dir)
+	out = strings.ReplaceAll(out, dir+"\\", "")
 	out = strings.ReplaceAll(out, dir+"/", "")
+	out = strings.ReplaceAll(out, slashDir+"/", "")
 	out = strings.ReplaceAll(out, dir, "")
+	out = strings.ReplaceAll(out, slashDir, "")
 	out = strings.ReplaceAll(out, userMainIdent, "main")
 	return out
 }

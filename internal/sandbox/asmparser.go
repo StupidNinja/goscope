@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -92,7 +91,7 @@ func ParseAssembly(ctx context.Context, binPath string) []AsmFunc {
 		file := ""
 		line := 0
 		if colon := strings.LastIndexByte(locPart, ':'); colon > 0 {
-			file = filepath.Base(locPart[:colon])
+			file = cleanFileName(locPart[:colon])
 			if ln, err := strconv.Atoi(locPart[colon+1:]); err == nil {
 				line = ln
 			}
